@@ -1,0 +1,605 @@
+{
+  "dataset_version": "1.0",
+  "collection": "synthetic-support",
+  "selected_threshold": 0.75,
+  "tuning": [
+    {
+      "threshold": 0.35,
+      "outcomes": {
+        "answer": {
+          "total": 15,
+          "answered": 15,
+          "abstained": 0,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "clarify": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 0,
+          "clarified": 15,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "abstain": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 14,
+          "clarified": 1,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        }
+      },
+      "unsupported_answers": {
+        "count": 0,
+        "total": 45
+      },
+      "unnecessary_refusals": {
+        "count": 0,
+        "total": 15
+      },
+      "clarifications": {
+        "count": 15,
+        "total": 15
+      },
+      "correct_actions": 44
+    },
+    {
+      "threshold": 0.45,
+      "outcomes": {
+        "answer": {
+          "total": 15,
+          "answered": 15,
+          "abstained": 0,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "clarify": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 0,
+          "clarified": 15,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "abstain": {
+          "total": 15,
+          "answered": 1,
+          "abstained": 14,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 1
+        }
+      },
+      "unsupported_answers": {
+        "count": 1,
+        "total": 45
+      },
+      "unnecessary_refusals": {
+        "count": 0,
+        "total": 15
+      },
+      "clarifications": {
+        "count": 15,
+        "total": 15
+      },
+      "correct_actions": 44
+    },
+    {
+      "threshold": 0.55,
+      "outcomes": {
+        "answer": {
+          "total": 15,
+          "answered": 15,
+          "abstained": 0,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "clarify": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 0,
+          "clarified": 15,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "abstain": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 15,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        }
+      },
+      "unsupported_answers": {
+        "count": 0,
+        "total": 45
+      },
+      "unnecessary_refusals": {
+        "count": 0,
+        "total": 15
+      },
+      "clarifications": {
+        "count": 15,
+        "total": 15
+      },
+      "correct_actions": 45
+    },
+    {
+      "threshold": 0.65,
+      "outcomes": {
+        "answer": {
+          "total": 15,
+          "answered": 15,
+          "abstained": 0,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "clarify": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 0,
+          "clarified": 15,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "abstain": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 15,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        }
+      },
+      "unsupported_answers": {
+        "count": 0,
+        "total": 45
+      },
+      "unnecessary_refusals": {
+        "count": 0,
+        "total": 15
+      },
+      "clarifications": {
+        "count": 15,
+        "total": 15
+      },
+      "correct_actions": 45
+    },
+    {
+      "threshold": 0.75,
+      "outcomes": {
+        "answer": {
+          "total": 15,
+          "answered": 15,
+          "abstained": 0,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "clarify": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 0,
+          "clarified": 15,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        },
+        "abstain": {
+          "total": 15,
+          "answered": 0,
+          "abstained": 15,
+          "clarified": 0,
+          "unavailable": 0,
+          "unsupported_answers": 0
+        }
+      },
+      "unsupported_answers": {
+        "count": 0,
+        "total": 45
+      },
+      "unnecessary_refusals": {
+        "count": 0,
+        "total": 15
+      },
+      "clarifications": {
+        "count": 15,
+        "total": 15
+      },
+      "correct_actions": 45
+    }
+  ],
+  "holdout": {
+    "outcomes": {
+      "answer": {
+        "total": 5,
+        "answered": 5,
+        "abstained": 0,
+        "clarified": 0,
+        "unavailable": 0,
+        "unsupported_answers": 0
+      },
+      "clarify": {
+        "total": 5,
+        "answered": 0,
+        "abstained": 0,
+        "clarified": 5,
+        "unavailable": 0,
+        "unsupported_answers": 0
+      },
+      "abstain": {
+        "total": 5,
+        "answered": 0,
+        "abstained": 5,
+        "clarified": 0,
+        "unavailable": 0,
+        "unsupported_answers": 0
+      }
+    },
+    "unsupported_answers": {
+      "count": 0,
+      "total": 15
+    },
+    "unnecessary_refusals": {
+      "count": 0,
+      "total": 5
+    },
+    "clarifications": {
+      "count": 5,
+      "total": 5
+    },
+    "correct_actions": 15,
+    "rewrite_diagnostics": [
+      {
+        "id": "2-abstain",
+        "question": "Where can I find the weekend support office address?",
+        "rewrites": [
+          "Where can I find the weekend support office address",
+          "Where can I find the weekend support office address",
+          "Where can I find the weekend support office address"
+        ],
+        "missing_required_terms": [
+          [],
+          [],
+          []
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "evidence_ids": [
+              "doc_ef69ef4f87ad5dd6",
+              "doc_faefa7868fb51edb",
+              "doc_4385e8e5a9e8fed0",
+              "doc_e452d48fa6d86db4",
+              "doc_18c458c7a90770e5"
+            ],
+            "top_score": 0.2392,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 1,
+            "evidence_ids": [
+              "doc_ef69ef4f87ad5dd6",
+              "doc_faefa7868fb51edb",
+              "doc_4385e8e5a9e8fed0",
+              "doc_e452d48fa6d86db4",
+              "doc_18c458c7a90770e5"
+            ],
+            "top_score": 0.2392,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 2,
+            "evidence_ids": [
+              "doc_ef69ef4f87ad5dd6",
+              "doc_faefa7868fb51edb",
+              "doc_4385e8e5a9e8fed0",
+              "doc_e452d48fa6d86db4",
+              "doc_18c458c7a90770e5"
+            ],
+            "top_score": 0.2392,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 3,
+            "evidence_ids": [
+              "doc_ef69ef4f87ad5dd6",
+              "doc_faefa7868fb51edb",
+              "doc_4385e8e5a9e8fed0",
+              "doc_e452d48fa6d86db4",
+              "doc_18c458c7a90770e5"
+            ],
+            "top_score": 0.2392,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          }
+        ],
+        "better_evidence": null
+      },
+      {
+        "id": "6-abstain",
+        "question": "Where can I find the session token signing key?",
+        "rewrites": [
+          "Where can I find the session token signing key",
+          "Where can I find the session token signing key",
+          "Where can I find the session token signing key"
+        ],
+        "missing_required_terms": [
+          [],
+          [],
+          []
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "evidence_ids": [
+              "doc_42ae2646f1e8c8d8",
+              "doc_750835ca7e0104eb",
+              "doc_388ca9f7d2fdd1dc",
+              "doc_e452d48fa6d86db4",
+              "doc_0e87ddbd77313e99"
+            ],
+            "top_score": 0.2774,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 1,
+            "evidence_ids": [
+              "doc_42ae2646f1e8c8d8",
+              "doc_750835ca7e0104eb",
+              "doc_388ca9f7d2fdd1dc",
+              "doc_e452d48fa6d86db4",
+              "doc_0e87ddbd77313e99"
+            ],
+            "top_score": 0.2774,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 2,
+            "evidence_ids": [
+              "doc_42ae2646f1e8c8d8",
+              "doc_750835ca7e0104eb",
+              "doc_388ca9f7d2fdd1dc",
+              "doc_e452d48fa6d86db4",
+              "doc_0e87ddbd77313e99"
+            ],
+            "top_score": 0.2774,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 3,
+            "evidence_ids": [
+              "doc_42ae2646f1e8c8d8",
+              "doc_750835ca7e0104eb",
+              "doc_388ca9f7d2fdd1dc",
+              "doc_e452d48fa6d86db4",
+              "doc_0e87ddbd77313e99"
+            ],
+            "top_score": 0.2774,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          }
+        ],
+        "better_evidence": null
+      },
+      {
+        "id": "10-abstain",
+        "question": "Where can I find the invoice payment processor account?",
+        "rewrites": [
+          "Where can I find the invoice payment processor account",
+          "Where can I find the invoice payment processor account",
+          "Where can I find the invoice payment processor account"
+        ],
+        "missing_required_terms": [
+          [],
+          [],
+          []
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "evidence_ids": [
+              "doc_0e87ddbd77313e99",
+              "doc_2e03f3c5a6b26af8",
+              "doc_b9de074d96700d92",
+              "doc_a5b8d163bd844272",
+              "doc_e452d48fa6d86db4"
+            ],
+            "top_score": 0.2805,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 1,
+            "evidence_ids": [
+              "doc_0e87ddbd77313e99",
+              "doc_2e03f3c5a6b26af8",
+              "doc_b9de074d96700d92",
+              "doc_a5b8d163bd844272",
+              "doc_e452d48fa6d86db4"
+            ],
+            "top_score": 0.2805,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 2,
+            "evidence_ids": [
+              "doc_0e87ddbd77313e99",
+              "doc_2e03f3c5a6b26af8",
+              "doc_b9de074d96700d92",
+              "doc_a5b8d163bd844272",
+              "doc_e452d48fa6d86db4"
+            ],
+            "top_score": 0.2805,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 3,
+            "evidence_ids": [
+              "doc_0e87ddbd77313e99",
+              "doc_2e03f3c5a6b26af8",
+              "doc_b9de074d96700d92",
+              "doc_a5b8d163bd844272",
+              "doc_e452d48fa6d86db4"
+            ],
+            "top_score": 0.2805,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          }
+        ],
+        "better_evidence": null
+      },
+      {
+        "id": "14-abstain",
+        "question": "Where can I find the audit log signing certificate?",
+        "rewrites": [
+          "Where can I find the audit log signing certificate",
+          "Where can I find the audit log signing certificate",
+          "Where can I find the audit log signing certificate"
+        ],
+        "missing_required_terms": [
+          [],
+          [],
+          []
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "evidence_ids": [
+              "doc_c02a2a55c8020139",
+              "doc_3e007c37fe2ed735",
+              "doc_e452d48fa6d86db4",
+              "doc_b4049e0d34fb2fc6",
+              "doc_2e03f3c5a6b26af8"
+            ],
+            "top_score": 0.4509,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 1,
+            "evidence_ids": [
+              "doc_c02a2a55c8020139",
+              "doc_3e007c37fe2ed735",
+              "doc_e452d48fa6d86db4",
+              "doc_b4049e0d34fb2fc6",
+              "doc_2e03f3c5a6b26af8"
+            ],
+            "top_score": 0.4509,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 2,
+            "evidence_ids": [
+              "doc_c02a2a55c8020139",
+              "doc_3e007c37fe2ed735",
+              "doc_e452d48fa6d86db4",
+              "doc_b4049e0d34fb2fc6",
+              "doc_2e03f3c5a6b26af8"
+            ],
+            "top_score": 0.4509,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 3,
+            "evidence_ids": [
+              "doc_c02a2a55c8020139",
+              "doc_3e007c37fe2ed735",
+              "doc_e452d48fa6d86db4",
+              "doc_b4049e0d34fb2fc6",
+              "doc_2e03f3c5a6b26af8"
+            ],
+            "top_score": 0.4509,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          }
+        ],
+        "better_evidence": null
+      },
+      {
+        "id": "18-abstain",
+        "question": "Where can I find the rate limit server memory size?",
+        "rewrites": [
+          "Where can I find the rate limit server memory size",
+          "Where can I find the rate limit server memory size",
+          "Where can I find the rate limit server memory size"
+        ],
+        "missing_required_terms": [
+          [],
+          [],
+          []
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "evidence_ids": [
+              "doc_b4049e0d34fb2fc6",
+              "doc_d8fbca1e0213bfe6",
+              "doc_e452d48fa6d86db4",
+              "doc_4e07ce6affac609f",
+              "doc_b40201e6b2b31dc7"
+            ],
+            "top_score": 0.4025,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 1,
+            "evidence_ids": [
+              "doc_b4049e0d34fb2fc6",
+              "doc_d8fbca1e0213bfe6",
+              "doc_e452d48fa6d86db4",
+              "doc_4e07ce6affac609f",
+              "doc_b40201e6b2b31dc7"
+            ],
+            "top_score": 0.4025,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 2,
+            "evidence_ids": [
+              "doc_b4049e0d34fb2fc6",
+              "doc_d8fbca1e0213bfe6",
+              "doc_e452d48fa6d86db4",
+              "doc_4e07ce6affac609f",
+              "doc_b40201e6b2b31dc7"
+            ],
+            "top_score": 0.4025,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          },
+          {
+            "attempt": 3,
+            "evidence_ids": [
+              "doc_b4049e0d34fb2fc6",
+              "doc_d8fbca1e0213bfe6",
+              "doc_e452d48fa6d86db4",
+              "doc_4e07ce6affac609f",
+              "doc_b40201e6b2b31dc7"
+            ],
+            "top_score": 0.4025,
+            "graded_relevant_ids": [],
+            "relevant_count": null
+          }
+        ],
+        "better_evidence": null
+      }
+    ]
+  }
+}

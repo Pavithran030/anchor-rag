@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -39,6 +40,21 @@ from anchor.retrieve.router import AdaptiveQueryRouter
 def _trace_steps(traces: TraceRecorder, trace_id: str) -> list[TraceStep]:
     trace = traces.get_trace(trace_id)
     return list(trace.steps) if trace is not None else []
+
+
+def _metadata_matches(
+    query: str, hits: list[ScoredChunk], key: str, threshold: float,
+) -> tuple[bool, list[ScoredChunk]]:
+    def value(hit: ScoredChunk) -> str:
+        raw = hit.chunk.metadata.get(key)
+        return raw.strip().casefold() if isinstance(raw, str) else ""
+
+    values = {value(hit) for hit in hits} - {""}
+    named = {item for item in values if re.search(rf"(?<!\w){re.escape(item)}(?!\w)", query.casefold())}
+    if len(named) == 1:
+        return False, [hit for hit in hits if value(hit) in named]
+    strong = {value(hit) for hit in hits if (hit.calibrated_score or 0.0) >= threshold} - {""}
+    return not named and len(strong) > 1, hits
 
 
 _FOLLOWUP_MARKERS = frozenset(
@@ -280,7 +296,8 @@ class CRAGController:
 
         # 1. Semantic cache gate (bypassed on multi-turn)
         q_embedding: list[float] | None = None
-        if self.config.cache.semantic.enabled and use_cache and not is_multi_turn and col is not None:
+        if (self.config.cache.semantic.enabled and not self.config.retrieval.clarification_metadata_key
+                and use_cache and not is_multi_turn and col is not None):
             with self.traces.span(trace_id, "cache_gate") as detail:
                 q_embedding = await self.retriever.embedder.embed_query(query)
                 cached = await self.cache.get(
@@ -342,6 +359,7 @@ class CRAGController:
         )
         max_rewrites = lane_cfg.max_rewrites
         require_acl = self.config.security.acl == "required"
+        original_query = state.active_query
         has_llm = bool(self.cascade._eligible_providers(allowed_policies))
 
         # 3-6. Retrieve -> Rerank -> Confidence Gate -> Batched Grade <-> Bounded Rewrite
@@ -376,6 +394,7 @@ class CRAGController:
                     )
                 state.candidates = hits
                 detail["hits"] = len(hits)
+                detail["document_ids"] = list(dict.fromkeys(hit.chunk.document_id for hit in hits))
 
             top_score = max((h.calibrated_score or 0.0 for h in hits), default=0.0)
 
@@ -392,15 +411,18 @@ class CRAGController:
                 break
 
             if hits:
-                with self.traces.span(trace_id, "batched_grade", {"candidates": len(hits)}) as detail:
+                with self.traces.span(trace_id, "batched_grade", {"attempt": retries, "candidates": len(hits)}) as detail:
                     grade_res = await self.grader.grade(
-                        query=state.active_query,
+                        query=original_query,
                         candidates=hits,
                         failure_policy=state.grader_failure_policy,  # type: ignore[arg-type]
                         allowed_policies=allowed_policies,
                     )
                     state.llm_calls += grade_res.llm_calls
                     detail["kept"] = len(grade_res.relevant_chunks)
+                    detail["kept_document_ids"] = list(dict.fromkeys(
+                        hit.chunk.document_id for hit in grade_res.relevant_chunks
+                    ))
                     detail["fail_open"] = grade_res.fail_open_triggered
                 if grade_res.fail_open_triggered:
                     state.flags.fail_open_low_confidence = True
@@ -446,6 +468,27 @@ class CRAGController:
                 state.active_query = rewritten
                 detail["rewritten_query"] = rewritten
             retries += 1
+
+        facet = self.config.retrieval.clarification_metadata_key
+        if facet and require_acl:
+            ambiguous, state.relevant_chunks = _metadata_matches(
+                original_query, state.relevant_chunks, facet, tau,
+            )
+            if ambiguous:
+                state.flags.degraded = True
+                with self.traces.span(trace_id, "clarify", {"reason": "multiple_matching_variants"}):
+                    pass
+                await self._record_audit(
+                    principal=principal, collection_id=collection_id, trace_id=trace_id,
+                    action="answer", lane=state.lane, outcome="clarification_required",
+                )
+                return state, AnswerResponse(
+                    trace_id=trace_id, lane=state.lane, index_generation=gen_id, collection_version=ver,
+                    answer=self.config.retrieval.clarification_question, citations=[], degraded=True,
+                    degradation_reason="clarification_required", verified=False, llm_calls=state.llm_calls,
+                    rewrite_history=state.rewrite_history, steps=_trace_steps(self.traces, trace_id),
+                    flags=state.flags,
+                ), [], ""
 
         built = await self.context_builder.build(
             tenant_id=principal.tenant_id,
@@ -621,6 +664,7 @@ class CRAGController:
 
         if (
             not metadata_filter and temperature == 0.0 and max_tokens == 1024
+            and not self.config.retrieval.clarification_metadata_key
             and state.flags.is_cacheable()
             and ver_res.verified
             and self.config.cache.semantic.enabled
@@ -818,6 +862,7 @@ class CRAGController:
         )
         if (
             not metadata_filter and temperature == 0.0 and max_tokens == 1024
+            and not self.config.retrieval.clarification_metadata_key
             and state.flags.is_cacheable()
             and ver_res.verified
             and self.config.cache.semantic.enabled

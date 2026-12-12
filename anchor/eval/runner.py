@@ -6,11 +6,11 @@ import json
 import math
 from collections import defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from anchor.core.models import Principal, new_id
+from anchor.core.models import AnswerResponse, Principal, new_id
 from anchor.eval.metrics import (
     citation_precision_recall,
     estimate_faithfulness_and_relevancy,
@@ -20,6 +20,7 @@ from anchor.eval.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
+from anchor.security.pii import redact_pii
 
 if TYPE_CHECKING:
     from anchor.sdk.engine import AnchorEngine
@@ -35,9 +36,26 @@ class EvalItem(BaseModel):
     relevant_chunk_ids: list[str] = Field(default_factory=list)
     expected_lane: str | None = None
     unanswerable: bool = False
+    expected_behavior: Literal["answer", "clarify", "abstain"] | None = None
+    clarification_question: str = ""
+    rationale: str = ""
+    required_terms: list[str] = Field(default_factory=list)
     category: str = "general"
     user_id: str = "eval-user"
     roles: list[str] = Field(default_factory=list)
+
+    @property
+    def behavior(self) -> Literal["answer", "clarify", "abstain"]:
+        return self.expected_behavior or ("abstain" if self.unanswerable else "answer")
+
+
+class OutcomeCounts(BaseModel):
+    total: int = 0
+    answered: int = 0
+    abstained: int = 0
+    clarified: int = 0
+    unavailable: int = 0
+    unsupported_answers: int = 0
 
 
 class LaneEvalMetrics(BaseModel):
@@ -77,6 +95,53 @@ class EvalReport(BaseModel):
     p95_latency_ms: float = 0.0
     by_lane: dict[str, LaneEvalMetrics] = Field(default_factory=dict)
     failures: list[dict[str, Any]] = Field(default_factory=list)
+    by_expected_behavior: dict[str, OutcomeCounts] = Field(default_factory=dict)
+    rewrite_diagnostics: list[dict[str, Any]] = Field(default_factory=list)
+
+
+def _answer_outcome(response: AnswerResponse) -> str:
+    reason = response.degradation_reason
+    if reason == "clarification_required":
+        return "clarified"
+    if reason in {"insufficient_context", "verification_abstain"}:
+        return "abstained"
+    if response.degraded or not response.answer.strip():
+        return "unavailable"
+    return "answered"
+
+
+def _rewrite_diagnostic(item: EvalItem, response: AnswerResponse) -> dict[str, Any]:
+    relevant = set(item.relevant_doc_ids)
+    attempts: list[dict[str, Any]] = []
+    scores = [step.detail.get("top_score") for step in response.steps if step.node == "confidence_gate"]
+    grading = {
+        step.detail["attempt"]: step.detail.get("kept_document_ids")
+        for step in response.steps if step.node == "batched_grade" and "attempt" in step.detail
+    }
+    for step in response.steps:
+        if step.node != "retrieve" or "attempt" not in step.detail:
+            continue
+        index = len(attempts)
+        evidence = step.detail.get("document_ids", [])
+        attempts.append({
+            "attempt": step.detail["attempt"], "evidence_ids": evidence,
+            "top_score": scores[index] if index < len(scores) else None,
+            "graded_relevant_ids": grading.get(step.detail["attempt"]),
+            "relevant_count": len(relevant.intersection(evidence)) if relevant else None,
+        })
+    first = attempts[0]["relevant_count"] if attempts else None
+    last = attempts[-1]["relevant_count"] if attempts else None
+    return {
+        "id": item.id,
+        "question": redact_pii(item.question),
+        "rewrites": [redact_pii(query) for query in response.rewrite_history],
+        "missing_required_terms": [
+            [redact_pii(term) for term in item.required_terms if term.casefold() not in query.casefold()]
+            for query in response.rewrite_history
+        ],
+        "attempts": attempts,
+        "better_evidence": last > first if isinstance(first, int) and isinstance(last, int) else None,
+    }
 
 
 def load_eval_dataset(path: str | Path) -> list[EvalItem]:
@@ -116,10 +181,13 @@ async def evaluate_engine(
     router_matches: list[bool] = []
     abstention_matches: list[bool] = []
     failures: list[dict[str, Any]] = []
+    decisions: dict[str, OutcomeCounts] = defaultdict(OutcomeCounts)
+    rewrite_diagnostics: list[dict[str, Any]] = []
 
     lane_buckets: dict[str, list[dict[str, float]]] = defaultdict(list)
 
     for item in items:
+        expected = item.behavior
         # Untrusted callers (the HTTP API) pin every item to their own identity so eval items can
         # never impersonate another user or role.
         principal = principal_override or Principal(
@@ -141,7 +209,7 @@ async def evaluate_engine(
             retrieved_docs = [r.chunk.chunk_id for r in search_res.results]
             rel_docs = set(item.relevant_chunk_ids)
 
-        if not item.unanswerable and rel_docs:
+        if expected == "answer" and rel_docs:
             r20 = recall_at_k(rel_docs, retrieved_docs, 20)
             p5 = precision_at_k(rel_docs, retrieved_docs, 5)
             n10 = ndcg_at_k(rel_docs, retrieved_docs, 10)
@@ -154,6 +222,16 @@ async def evaluate_engine(
             r20, p5, n10, rr = 1.0, 1.0, 1.0, 1.0
 
         cited_docs = {c.chunk_id if chunk_labels else c.document_id for c in ans_res.citations}
+        outcome = _answer_outcome(ans_res)
+        counts = decisions[expected]
+        counts.total += 1
+        setattr(counts, outcome, getattr(counts, outcome) + 1)
+        unsupported = outcome == "answered" and (
+            expected != "answer" or not ans_res.verified or (bool(rel_docs) and not cited_docs.intersection(rel_docs))
+        )
+        counts.unsupported_answers += int(unsupported)
+        if ans_res.rewrite_history and len(rewrite_diagnostics) < 100:
+            rewrite_diagnostics.append(_rewrite_diagnostic(item, ans_res))
         c_prec, c_rec = citation_precision_recall(rel_docs, cited_docs)
         if rel_docs:
             cit_precs.append(c_prec)
@@ -166,9 +244,9 @@ async def evaluate_engine(
             contexts=contexts,
             expected_answer=item.expected_answer or None,
         )
-        if item.unanswerable:
-            faith = 1.0 if ans_res.degraded else est["faithfulness_est"]
-            rel_score = 1.0 if ans_res.degraded else est["answer_relevancy_est"]
+        if expected == "abstain":
+            faith = 1.0 if outcome == "abstained" else est["faithfulness_est"]
+            rel_score = 1.0 if outcome == "abstained" else est["answer_relevancy_est"]
             faiths.append(faith)
             relevancies.append(rel_score)
         elif ans_res.lane == "no_retrieval" and not rel_docs:
@@ -186,24 +264,28 @@ async def evaluate_engine(
 
         if item.expected_lane:
             router_matches.append(ans_res.lane == item.expected_lane)
-        if item.unanswerable:
-            abstention_matches.append(ans_res.degraded is True)
+        if expected == "abstain":
+            abstention_matches.append(outcome == "abstained")
 
-        if (not item.unanswerable and r20 < 0.5) or (item.unanswerable and not ans_res.degraded):
+        if unsupported or (expected == "answer" and (r20 < 0.5 or outcome != "answered")) or (
+            expected == "abstain" and outcome != "abstained"
+        ) or (expected == "clarify" and outcome != "clarified"):
             failures.append(
                 {
                     "id": item.id,
-                    "question": item.question,
+                    "question": redact_pii(item.question),
                     "expected_docs": item.relevant_doc_ids,
                     "retrieved_docs": retrieved_docs[:5],
                     "lane": ans_res.lane,
                     "degraded": ans_res.degraded,
+                    "expected_behavior": expected,
+                    "outcome": outcome,
                 }
             )
 
         lane_buckets[ans_res.lane].append(
             {
-                "has_labels": float(bool(rel_docs) and not item.unanswerable),
+                "has_labels": float(bool(rel_docs) and expected == "answer"),
                 "r20": r20,
                 "n10": n10,
                 "mrr": rr,
@@ -266,6 +348,8 @@ async def evaluate_engine(
         p95_latency_ms=round(percentile(latencies, 95), 3),
         by_lane=by_lane,
         failures=failures[:20],
+        by_expected_behavior=dict(decisions),
+        rewrite_diagnostics=rewrite_diagnostics,
     )
 
 

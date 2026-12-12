@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import uuid
 from pathlib import Path
 
@@ -12,9 +13,19 @@ import pytest
 from anchor.core.config import PipelineConfig
 from anchor.core.errors import DocumentConflictError, GenerationNotFoundError
 from anchor.core.interfaces import Store
-from anchor.core.models import ACL, ChunkRecord, DocumentInput, DocumentRecord, Principal
+from anchor.core.models import (
+    ACL,
+    ChunkRecord,
+    DocumentInput,
+    DocumentRecord,
+    Principal,
+    ScoredChunk,
+)
+from anchor.generate.providers import StaticTestProvider
 from anchor.ingest.pipeline import IngestionPipeline
 from anchor.retrieve.embedders import HashDenseEmbedder
+from anchor.retrieve.rerankers import LexicalCrossEncoderReranker
+from anchor.sdk.engine import AnchorEngine
 from anchor.store.embedded import EmbeddedStore
 from anchor.store.memory import InMemoryStore
 
@@ -23,6 +34,67 @@ def _unit_vec(index: int, dim: int = 8) -> list[float]:
     vec = [0.0] * dim
     vec[index % dim] = 1.0
     return vec
+
+
+@pytest.mark.contract
+async def test_restricted_corpus_never_reaches_unauthorized_reranker_model_or_cache(store: Store) -> None:
+    private = "The deployment marker is CEDARLOCK for emergency rollback."
+    public = "The deployment marker is OPENROAD for standard rollback."
+    reranked: list[str] = []
+    prompts: list[str] = []
+
+    class RecordingReranker(LexicalCrossEncoderReranker):
+        async def rerank(self, query: str, candidates: list[ScoredChunk], top_k: int) -> list[ScoredChunk]:
+            reranked.extend(item.chunk.text for item in candidates)
+            return await super().rerank(query, candidates, top_k)
+
+    def answer_from_context(messages: list[dict[str, str]], **kwargs: object) -> str:
+        prompt = messages[-1]["content"]
+        prompts.append(prompt)
+        sentence = private if private in prompt else public
+        match = re.search(rf"\[(Document \d+)[^\n]*\]\n{re.escape(sentence)}", prompt)
+        assert match is not None
+        return f"{sentence} [{match[1]}]"
+
+    config = PipelineConfig()
+    config.store.backend = "memory"
+    config.retrieval.lanes.simple.grading = "none"
+    config.retrieval.lanes.complex.grading = "none"
+    engine = AnchorEngine(
+        config=config, store=store, embedder=HashDenseEmbedder(dimension=8),
+        reranker=RecordingReranker(), providers=[StaticTestProvider(handler=answer_from_context)],
+    )
+    for tenant, doc_id, body, acl in (
+        ("team", "restricted", private, ACL(visibility="restricted", owner_id="owner", allowed_roles=["ops"], allowed_users=["allowed"])),
+        ("team", "public", public, ACL(visibility="public")),
+        ("other", "public", public, ACL(visibility="public")),
+    ):
+        await engine.ingestion.ingest_document(DocumentInput(
+            tenant_id=tenant, collection_id="docs", document_id=doc_id, source_uri=f"{doc_id}.txt",
+            display_name=f"{doc_id}.txt", content=body, acl=acl,
+        ))
+
+    query = "What is the deployment marker for rollback?"
+    for principal in (Principal(tenant_id="team", user_id="owner"),
+                      Principal(tenant_id="team", user_id="allowed"),
+                      Principal(tenant_id="team", user_id="operator", roles=["ops"])):
+        response = await engine.controller.run(query=query, principal=principal, collection_id="docs")
+        assert private in response.answer and response.verified
+        cached = await engine.controller.run(query=query, principal=principal, collection_id="docs")
+        assert cached.cache_hit
+
+    await store.update_document_acl("team", "docs", "restricted", ACL(visibility="private", owner_id="owner").model_dump())
+    for principal in (Principal(tenant_id="team", user_id="allowed"),
+                      Principal(tenant_id="team", user_id="operator", roles=["ops"]),
+                      Principal(tenant_id="team", user_id="outsider"),
+                      Principal(tenant_id="other", user_id="owner", roles=["ops"])):
+        reranked.clear()
+        prompts.clear()
+        response = await engine.controller.run(query=query, principal=principal, collection_id="docs")
+        assert not response.cache_hit and public in response.answer
+        assert reranked and all("CEDARLOCK" not in text for text in reranked)
+        assert prompts and all("CEDARLOCK" not in text for text in prompts)
+        assert {citation.document_id for citation in response.citations} == {"public"}
 
 
 @pytest.mark.contract

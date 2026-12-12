@@ -15,6 +15,7 @@ _FILLER_RE = re.compile(
     r"^(?:hey|hi|please|could\s+you|can\s+you|tell\s+me|explain|i\s+want\s+to\s+know)\s+",
     re.I,
 )
+_CONSTRAINT_RE = re.compile(r"\b(?:\d[\w.-]*|[a-z]+[-_]\d[\w.-]*|without|except|never|not)\b", re.I)
 
 
 class QueryRewriter:
@@ -26,10 +27,6 @@ class QueryRewriter:
     @staticmethod
     def deterministic_rewrite(query: str, attempt: int) -> str:
         cleaned = _FILLER_RE.sub("", query.strip()).strip(" ?.!").strip()
-        tokens = [t for t in re.findall(r"[A-Za-z0-9_-]+", cleaned) if len(t) > 2]
-        if attempt >= 1 and len(tokens) > 4:
-            # Focus on distinctive content terms on later attempts
-            return " ".join(tokens[:6])
         return cleaned or query
 
     async def rewrite(
@@ -66,9 +63,13 @@ class QueryRewriter:
                 json_mode=True,
             )
             obj = extract_json_object(raw)
-            rewritten = str(obj.get("rewritten_query", "")).strip()
-            if rewritten:
-                return rewritten, 1
+            raw_rewrite = obj.get("rewritten_query")
+            if isinstance(raw_rewrite, str) and raw_rewrite.strip():
+                rewritten = raw_rewrite.strip()
+                constraints = set(_CONSTRAINT_RE.findall(original_query.casefold()))
+                if constraints.issubset(_CONSTRAINT_RE.findall(rewritten.casefold())):
+                    return rewritten, 1
+            return self.deterministic_rewrite(original_query, attempt), 1
         except Exception:
             logger.debug("LLM query rewrite failed; using deterministic rewrite", exc_info=True)
         return self.deterministic_rewrite(original_query, attempt), 0

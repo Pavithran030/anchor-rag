@@ -49,4 +49,6 @@ Use `security.allowed_provider_policies` and per-collection `allowed_provider_po
 
 Contextualization and generation use the intersection of the two policies. Network embedding adapters and hosted reranking require `trusted-cloud` in both policies. Use an in-process embedder and reranker for a collection restricted to `local`.
 
+Operational traces omit query and rewrite text by default. Setting `security.trace_query_text` includes that text after best-effort PII redaction. Evidence IDs and scores can still appear in traces. Saved API evaluation reports are visible to the caller who created them and to tenant administrators.
+
 Erasure removes matching owned documents from registered push payloads. Operators must also erase or exclude subject data in upstream files, Git repositories, websites and SQL sources before the next sync, and apply their retention policy to backups.

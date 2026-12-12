@@ -70,6 +70,14 @@ async def test_provider_cascade_enforces_data_policy_and_extractive_fallback() -
     assert res.extractive_fallback is True
     assert "Secrets must stay inside environment variables." in res.text
     assert "[Document 1]" in res.text
+    stream = [event async for event in cascade.stream_with_fallback(
+        messages=[{"role": "user", "content": "Where do secrets stay?"}],
+        allowed_policies=["local"], citations=citations,
+    )]
+    assert stream[-1][1] is not None and stream[-1][1].provider_used == "extractive_fallback"
+    denied = await cascade.generate_with_fallback(messages=[], allowed_policies=[], citations=citations)
+    assert denied.llm_calls == 0
+    assert cloud_called is False
 
 
 @pytest.mark.unit

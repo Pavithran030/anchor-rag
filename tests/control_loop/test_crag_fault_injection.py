@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from anchor.cache.semantic import InMemoryCacheBackend, SemanticCache
+from anchor.control.rewriter import QueryRewriter
 from anchor.control.state_machine import CRAGController
 from anchor.core.config import PipelineConfig
 from anchor.core.models import ACL, ChunkRecord, DocumentRecord, Principal
@@ -18,6 +19,18 @@ from anchor.retrieve.hybrid import HybridRetriever
 from anchor.retrieve.rerankers import LexicalCrossEncoderReranker
 from anchor.retrieve.router import AdaptiveQueryRouter
 from anchor.store.memory import InMemoryStore
+
+
+@pytest.mark.control_loop
+async def test_rewrite_keeps_numeric_and_negated_constraints() -> None:
+    provider = StaticTestProvider(handler=lambda *args, **kwargs: '{"rewritten_query": "Can trial customers upgrade?"}')
+    rewriter = QueryRewriter(cascade=ProviderCascade(providers=[provider]))
+    rewritten, calls = await rewriter.rewrite(
+        original_query="Please explain why trial customers could not upgrade before 2025",
+        previous_queries=[], attempt=1,
+    )
+    assert "not" in rewritten and "2025" in rewritten
+    assert calls == 1
 
 
 async def _seed_kb(store: InMemoryStore, embedder: HashDenseEmbedder) -> None:

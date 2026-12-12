@@ -73,6 +73,8 @@ async def _calibrate_confidence_threshold(
     neg_scores: list[float] = []
 
     for item in items:
+        if item.behavior == "clarify":
+            continue
         principal = Principal(tenant_id=tenant_id, user_id=item.user_id, roles=item.roles)
         res = await engine.search(
             item.question, principal=principal, collection_id=collection_id, top_k=5
@@ -85,9 +87,9 @@ async def _calibrate_confidence_threshold(
             top.chunk.document_id in item.relevant_doc_ids if item.relevant_doc_ids
             else top.chunk.chunk_id in item.relevant_chunk_ids
         )
-        if not item.unanswerable and not (item.relevant_doc_ids or item.relevant_chunk_ids):
+        if item.behavior == "answer" and not (item.relevant_doc_ids or item.relevant_chunk_ids):
             continue
-        if item.unanswerable or not relevant:
+        if item.behavior == "abstain" or not relevant:
             neg_scores.append(score)
         else:
             pos_scores.append(score)

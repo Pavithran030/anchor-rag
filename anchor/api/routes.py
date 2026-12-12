@@ -810,13 +810,13 @@ async def run_evaluation(
         principal_override=None if principal.is_admin else principal,
     )
     dumped = report.model_dump(mode="json")
-    engine.save_eval_run(principal.tenant_id, report.eval_run_id, dumped)
+    engine.save_eval_run(principal.tenant_id, report.eval_run_id, dumped, owner_id=principal.user_id)
     return dumped
 
 
 @v1_router.get("/eval/runs/{run_id}")
 async def get_eval_run(run_id: str, engine: EngineDep, principal: PrincipalDep) -> dict[str, Any]:
-    run = engine.get_eval_run(principal.tenant_id, run_id)
+    run = engine.get_eval_run(principal.tenant_id, run_id, caller=principal)
     if run is None:
         raise HTTPException(status_code=404, detail="Eval run not found")
     return run

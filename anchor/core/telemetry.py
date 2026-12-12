@@ -15,6 +15,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 
 from anchor.core.models import Lane, QueryTrace, TraceStep
+from anchor.security.pii import redact_pii
 
 _DEFAULT_TRACER_INITIALIZED = False
 
@@ -140,12 +141,24 @@ class TraceRecorder:
         metrics: MetricsRegistry | None = None,
         max_traces: int = 500,
         service_name: str = "anchor-rag",
+        include_query_text: bool = False,
     ) -> None:
         self.metrics = metrics or MetricsRegistry()
         self._max_traces = max_traces
         self._lock = Lock()
         self._traces: OrderedDict[str, QueryTrace] = OrderedDict()
         self._tracer = get_tracer(service_name)
+        self._include_query_text = include_query_text
+
+    def _safe_detail(self, detail: dict[str, Any]) -> dict[str, Any]:
+        safe = dict(detail)
+        for key in ("query", "rewritten_query", "agentic_subqueries"):
+            value = safe.pop(key, None)
+            if self._include_query_text and isinstance(value, str):
+                safe[key] = redact_pii(value)
+            elif self._include_query_text and isinstance(value, list):
+                safe[key] = [redact_pii(text) for text in value if isinstance(text, str)]
+        return safe
 
     def start_trace(
         self,
@@ -165,7 +178,7 @@ class TraceRecorder:
                 trace_id=trace_id,
                 tenant_id=tenant_id,
                 collection_id=collection_id,
-                query=query,
+                query=redact_pii(query) if self._include_query_text else "",
                 lane=lane,
                 index_generation=index_generation,
             )
@@ -191,6 +204,7 @@ class TraceRecorder:
                 trace.index_generation = index_generation
 
     def record_step(self, trace_id: str, step: TraceStep) -> None:
+        step = step.model_copy(update={"detail": self._safe_detail(step.detail)})
         with self._lock:
             trace = self._traces.get(trace_id)
             if trace is None:

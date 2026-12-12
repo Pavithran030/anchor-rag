@@ -120,7 +120,7 @@ class AnchorEngine:
 
         self.data_dir = Path(self.config.store.data_dir)
         self.metrics = MetricsRegistry()
-        self.traces = TraceRecorder(metrics=self.metrics)
+        self.traces = TraceRecorder(metrics=self.metrics, include_query_text=self.config.security.trace_query_text)
         self.auth = auth_manager or AuthManager()
 
         self.embedder: Embedder = embedder or build_embedder(self.config.retrieval.embedder)
@@ -735,14 +735,20 @@ class AnchorEngine:
 
     # ------------------------------------------------------------------ eval run registry
 
-    def save_eval_run(self, tenant_id: str, run_id: str, report: dict[str, Any]) -> None:
-        self._eval_runs[run_id] = {"tenant_id": tenant_id, "report": report}
+    def save_eval_run(self, tenant_id: str, run_id: str, report: dict[str, Any], *, owner_id: str | None = None) -> None:
+        self._eval_runs[run_id] = {"tenant_id": tenant_id, "owner_id": owner_id, "report": report}
         while len(self._eval_runs) > _MAX_EVAL_RUNS:
             self._eval_runs.popitem(last=False)
 
-    def get_eval_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
+    def get_eval_run(
+        self, tenant_id: str, run_id: str, *, caller: Principal | None = None,
+    ) -> dict[str, Any] | None:
         entry = self._eval_runs.get(run_id)
         if entry is None or entry["tenant_id"] != tenant_id:
+            return None
+        if caller is not None and (caller.tenant_id != tenant_id or (
+            not caller.is_admin and caller.user_id != entry["owner_id"]
+        )):
             return None
         return entry["report"]  # type: ignore[no-any-return]
 

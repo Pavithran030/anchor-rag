@@ -207,6 +207,8 @@ class RetrievalConfig(ConfigModel):
     confidence_threshold: float | Literal["auto"] = "auto"
     default_confidence_threshold: float = Field(default=0.60, ge=0.0, le=1.0)
     grader_failure: GraderFailurePolicy = "fail_open"
+    clarification_metadata_key: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_.]{0,63}$")
+    clarification_question: str = Field(default="Which version do you mean?", min_length=1, max_length=240)
     context_token_budget: int = Field(default=3500, ge=256, le=64000)
 
 
@@ -301,6 +303,7 @@ class RateLimitConfig(ConfigModel):
 class SecurityConfig(ConfigModel):
     acl: Literal["required", "optional"] = "required"
     shield_sources: bool = True
+    trace_query_text: bool = False
     sources: SourcePolicyConfig = Field(default_factory=SourcePolicyConfig)
     rate_limit: RateLimitConfig = Field(default_factory=RateLimitConfig)
     public_metrics: bool = False

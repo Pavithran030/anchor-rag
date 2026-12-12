@@ -169,3 +169,40 @@ async def test_autotune_api_rechunks_indexed_text_without_reparsing(
         )
     assert len(report["all_trials"]) == 2
     assert all(trial["recall_at_20"] == 1 for trial in report["all_trials"])
+
+
+@pytest.mark.unit
+async def test_clarification_uses_authorized_evidence_and_matches_stream(tmp_path: Path) -> None:
+    cfg = PipelineConfig()
+    cfg.store.backend = "memory"
+    cfg.store.data_dir = str(tmp_path)
+    cfg.retrieval.confidence_threshold = 0.0
+    cfg.retrieval.clarification_metadata_key = "plan"
+    cfg.retrieval.clarification_question = "Which plan do you mean?"
+    async with AnchorEngine(config=cfg, providers=[]) as engine:
+        await engine.ingest_text("The refund window for Standard is fourteen days.", display_name="standard.txt",
+                                 visibility="public", metadata={"plan": "Standard"})
+        await engine.ingest_text("The refund window for Premium is thirty days.", display_name="premium.txt",
+                                 visibility="private", owner_id="owner", metadata={"plan": "Premium"})
+        outsider = await engine.answer("What is the refund window?", principal=Principal(user_id="outsider"))
+        assert outsider.degradation_reason != "clarification_required"
+        assert {citation.display_name for citation in outsider.citations} == {"standard.txt"}
+
+        owner = Principal(user_id="owner")
+        original = "What is the refund window?"
+        clarified = await engine.answer(original, principal=owner)
+        assert clarified.degradation_reason == "clarification_required"
+        assert clarified.answer == "Which plan do you mean?" and not clarified.citations
+        events = [event async for event in engine.stream_answer(original, principal=owner)]
+        assert events[-1][1]["degradation_reason"] == "clarification_required"
+        assert "".join(data["text"] for event, data in events if event == "token") == clarified.answer
+
+        selected = await engine.answer("Premium", principal=owner, conversation_history=[
+            {"role": "user", "content": original}, {"role": "assistant", "content": clarified.answer},
+        ])
+        assert {c.display_name for c in selected.citations} == {"premium.txt"}
+        assert "thirty days" in selected.answer
+        report = await evaluate_engine(engine=engine, items=[
+            EvalItem(id="clarify", question=original, expected_behavior="clarify"),
+        ], principal_override=owner)
+        assert report.by_expected_behavior["clarify"].clarified == 1

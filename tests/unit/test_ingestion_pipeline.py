@@ -12,10 +12,12 @@ import pytest
 from anchor.core.config import PipelineConfig
 from anchor.core.errors import IngestionError
 from anchor.core.models import ACL, DocumentInput, Principal
+from anchor.generate.providers import StaticTestProvider
 from anchor.ingest.connectors import LocalFilesystemConnector, SQLTableConnector
 from anchor.ingest.pipeline import IngestionPipeline
 from anchor.ingest.queue import SQLitePersistentJobQueue
 from anchor.retrieve.embedders import HashDenseEmbedder
+from anchor.sdk.engine import AnchorEngine
 from anchor.store.embedded import EmbeddedStore
 
 
@@ -28,10 +30,12 @@ async def test_ingestion_pipeline_idempotent_reingest_skips_unchanged_embeddings
     embedder = HashDenseEmbedder(dimension=64)
 
     call_counts = {"embed_docs": 0}
+    embedding_inputs: list[str] = []
     orig_embed = embedder.embed_documents
 
     async def counting_embed(texts: list[str]) -> list[list[float]]:
         call_counts["embed_docs"] += len(texts)
+        embedding_inputs.extend(texts)
         return await orig_embed(texts)
 
     embedder.embed_documents = counting_embed  # type: ignore[method-assign]
@@ -78,6 +82,25 @@ async def test_ingestion_pipeline_idempotent_reingest_skips_unchanged_embeddings
         assert "[REDACTED_EMAIL]" in stored[0].section_path
         record = await store.get_document("acme", "kb", "policy-1")
         assert record is not None and record.display_name == stored[0].display_name
+        assert embedding_inputs and all("@acme.test" not in text for text in embedding_inputs)
+
+        prompts: list[str] = []
+
+        def record_prompt(messages: list[dict[str, str]], **kwargs: object) -> str:
+            prompts.append(messages[-1]["content"])
+            return "Keep tokens in env vars. [Document 1]"
+
+        cfg.store.backend = "memory"
+        cfg.security.shield_sources = False
+        cfg.retrieval.lanes.simple.grading = "none"
+        cfg.retrieval.lanes.complex.grading = "none"
+        engine = AnchorEngine(config=cfg, store=store, embedder=embedder, providers=[StaticTestProvider(handler=record_prompt)])
+        response = await engine.controller.run(
+            query="Where should I keep tokens?", principal=Principal(tenant_id="acme", user_id="u1"),
+            collection_id="kb",
+        )
+        assert prompts and all("@acme.test" not in text for text in prompts)
+        assert response.citations and all("@acme.test" not in c.model_dump_json() for c in response.citations)
 
         cfg.ingestion.pii_mode = "block"
         with pytest.raises(IngestionError, match="PII gate"):

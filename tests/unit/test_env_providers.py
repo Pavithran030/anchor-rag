@@ -154,6 +154,11 @@ async def test_local_collection_cannot_call_network_providers(tmp_path: Path) ->
         with pytest.raises(ValidationError, match="disallows network retrieval"):
             await engine.search("Do not send this query.")
         assert calls == []
+        cfg.retrieval.embedder.provider = "local"
+        cfg.retrieval.reranker.provider = "hosted"
+        with pytest.raises(ValidationError, match="disallows network retrieval"):
+            await engine.search("Do not send this query for reranking.")
+        assert calls == []
 
 
 @pytest.mark.unit

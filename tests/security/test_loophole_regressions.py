@@ -271,6 +271,8 @@ def test_eval_runs_are_tenant_scoped_and_cannot_impersonate(tmp_path: Path) -> N
         assert admin_run.json()["recall_at_20"] == 1.0
         run_id = data["eval_run_id"]
         assert client.get(f"/v1/eval/runs/{run_id}", headers=ALICE).status_code == 200
+        assert client.get(f"/v1/eval/runs/{run_id}", headers=BOB).status_code == 404
+        assert client.get(f"/v1/eval/runs/{run_id}", headers=BOSS).status_code == 200
         assert client.get(f"/v1/eval/runs/{run_id}", headers=EVE).status_code == 404
 
 

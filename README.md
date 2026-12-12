@@ -78,6 +78,20 @@ The default setup needs no external database. Install an extra and configure the
 
 For example, install PostgreSQL support with `python -m pip install "anchor-rag[postgres]"`. Run one API worker per deployment because jobs, source registrations, audit records, and rate limits depend on local state.
 
+## Evaluate refusals and clarification
+
+From the source checkout, run the [offline calibration pilot](https://github.com/Pavithran030/anchor-rag/tree/main/examples/calibration) with `uv run python -m examples.calibration.run`. It tunes on 45 synthetic questions and reports outcomes for 15 held-back questions. Reports distinguish unsupported answers, unnecessary refusals, clarification requests, and provider failures.
+
+To ask a clarifying question for versioned or otherwise similar content, tag documents with a shared metadata key and different values, such as `plan: Standard` and `plan: Premium`. Enable the matching key in `pipeline.yaml`.
+
+```yaml
+retrieval:
+  clarification_metadata_key: plan
+  clarification_question: Which plan do you mean?
+```
+
+Anchor asks only when multiple matching values appear in strong, authorized evidence and the user has not named a matching value. Pass the original question in conversation history when submitting the user's answer.
+
 ## Project links
 
 - [Source and issue tracker](https://github.com/Pavithran030/anchor-rag)
