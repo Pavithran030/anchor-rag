@@ -1,7 +1,7 @@
 name: Release
 
 # Publishing uses PyPI Trusted Publishing (OIDC): no API token is stored in GitHub.
-#  * Push a tag `vX.Y.Z` (matching anchor/__init__.py) to publish to PyPI.
+#  * Push a tag `vX.Y.Z` (matching anchor/__init__.py) to publish to PyPI and GitHub Releases.
 #  * Run this workflow manually ("Run workflow") to do a dry run on TestPyPI.
 
 on:
@@ -78,6 +78,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
+    name: Publish GitHub Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: publish-pypi
     runs-on: ubuntu-latest
@@ -88,6 +89,10 @@ jobs:
         with:
           name: dist
           path: dist/
-      - env:
+      - name: Create public release with the wheel and source distribution
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md"
+        run: |
+          release_url=$(gh release create "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes)
+          printf 'Published [GitHub Release %s](%s)\n' "$GITHUB_REF_NAME" "$release_url" >> "$GITHUB_STEP_SUMMARY"

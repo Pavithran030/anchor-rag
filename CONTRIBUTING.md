@@ -26,3 +26,14 @@ uv run pytest
 ```
 
 Please keep test coverage passing with zero lint warnings (`ruff check`) and include targeted tests for every new feature or bug fix.
+
+## Releases
+
+Set the next package version in `anchor/__init__.py`, update `CHANGELOG.md`, and commit the release changes. Push a new tag that matches the package version, such as `v0.1.3`.
+
+```bash
+git tag -a v0.1.3 -m "Release 0.1.3"
+git push origin v0.1.3
+```
+
+The Release workflow runs the build and backend checks, publishes to PyPI, and creates a public GitHub Release with generated notes, the wheel, and the source distribution. The workflow summary links to the published release. Running the workflow manually uses TestPyPI.
