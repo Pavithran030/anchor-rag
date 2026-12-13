@@ -75,26 +75,96 @@ async def test_restricted_corpus_never_reaches_unauthorized_reranker_model_or_ca
         ))
 
     query = "What is the deployment marker for rollback?"
-    for principal in (Principal(tenant_id="team", user_id="owner"),
-                      Principal(tenant_id="team", user_id="allowed"),
-                      Principal(tenant_id="team", user_id="operator", roles=["ops"])):
+    owner = Principal(tenant_id="team", user_id="owner")
+    allowed = Principal(tenant_id="team", user_id="allowed")
+    operator = Principal(tenant_id="team", user_id="operator", roles=["ops"])
+    outsider = Principal(tenant_id="team", user_id="outsider")
+    other_tenant = Principal(tenant_id="other", user_id="owner", roles=["ops"])
+    for principal in (owner, allowed, operator):
         response = await engine.controller.run(query=query, principal=principal, collection_id="docs")
-        assert private in response.answer and response.verified
+        assert private in response.answer and response.verified and not response.cache_hit
+        assert "restricted" in {citation.document_id for citation in response.citations}
         cached = await engine.controller.run(query=query, principal=principal, collection_id="docs")
-        assert cached.cache_hit
+        assert cached.cache_hit and cached.citations == response.citations
 
-    await store.update_document_acl("team", "docs", "restricted", ACL(visibility="private", owner_id="owner").model_dump())
-    for principal in (Principal(tenant_id="team", user_id="allowed"),
-                      Principal(tenant_id="team", user_id="operator", roles=["ops"]),
-                      Principal(tenant_id="team", user_id="outsider"),
-                      Principal(tenant_id="other", user_id="owner", roles=["ops"])):
+    async def assert_public_only(principal: Principal, *, cache_hit: bool = False) -> None:
+        public_chunks = await store.get_document_chunks(principal.tenant_id, "docs", "public")
+        expected_ids = {chunk.chunk_id for chunk in public_chunks if not chunk.is_parent}
+        assert expected_ids
+        search = await engine.controller.search(query=query, principal=principal, collection_id="docs")
+        assert {hit.chunk.chunk_id for hit in search.results} == expected_ids
+        assert {hit.chunk.document_id for hit in search.results} == {"public"}
+
         reranked.clear()
         prompts.clear()
         response = await engine.controller.run(query=query, principal=principal, collection_id="docs")
-        assert not response.cache_hit and public in response.answer
-        assert reranked and all("CEDARLOCK" not in text for text in reranked)
-        assert prompts and all("CEDARLOCK" not in text for text in prompts)
+        assert response.cache_hit is cache_hit
+        assert response.verified and public in response.answer and "CEDARLOCK" not in response.answer
         assert {citation.document_id for citation in response.citations} == {"public"}
+        assert {citation.chunk_id for citation in response.citations} == expected_ids
+        assert all("CEDARLOCK" not in citation.excerpt for citation in response.citations)
+        if not cache_hit:
+            assert reranked and all("CEDARLOCK" not in text for text in reranked)
+            assert prompts and all("CEDARLOCK" not in text for text in prompts)
+
+    # Switch identities while the privileged entry is still warm and the
+    # collection version is unchanged.
+    operator_without_role = Principal(tenant_id="team", user_id="operator")
+    for principal in (outsider, operator_without_role, other_tenant):
+        await assert_public_only(principal)
+        await assert_public_only(principal, cache_hit=True)
+
+    active = await store.get_collection("team", "docs")
+    assert active is not None
+    original_generation = active.active_generation_id
+    replacement = await store.create_generation("team", "docs")
+    for document_id in ("public", "restricted"):
+        doc = await store.get_document("team", "docs", document_id)
+        assert doc is not None
+        chunks = await store.get_document_chunks("team", "docs", document_id)
+        await store.upsert_document_and_chunks(doc, chunks, generation_id=replacement.generation_id)
+    await store.activate_generation("team", "docs", replacement.generation_id)
+    answer = await engine.controller.run(query=query, principal=allowed, collection_id="docs")
+    assert private in answer.answer and not answer.cache_hit
+    assert (await engine.controller.run(query=query, principal=allowed, collection_id="docs")).cache_hit
+
+    await store.update_document_acl("team", "docs", "restricted", ACL(visibility="private", owner_id="owner").model_dump())
+    for principal in (allowed, operator):
+        await assert_public_only(principal)
+    await store.rollback_generation("team", "docs", original_generation)
+    for principal in (allowed, operator):
+        await assert_public_only(principal)
+    owner_answer = await engine.controller.run(query=query, principal=owner, collection_id="docs")
+    assert private in owner_answer.answer and owner_answer.index_generation == original_generation
+
+
+@pytest.mark.contract
+async def test_identical_passages_keep_separate_document_permissions(store: Store) -> None:
+    embedder = HashDenseEmbedder(dimension=8)
+    pipeline = IngestionPipeline(config=PipelineConfig(), store=store, embedder=embedder)
+    text = "The onboarding manual describes a greenhouse."
+    for document_id, acl in (
+        ("shared", ACL(visibility="public")),
+        ("private", ACL(visibility="private", owner_id="owner")),
+    ):
+        await pipeline.ingest_document(DocumentInput(
+            tenant_id="team", collection_id="docs", document_id=document_id, source_uri="manual.txt",
+            display_name=f"{document_id}.txt", content=text, acl=acl,
+        ))
+    shared = await store.get_document_chunks("team", "docs", "shared")
+    private = await store.get_document_chunks("team", "docs", "private")
+    assert shared and private
+    assert {chunk.chunk_id for chunk in shared}.isdisjoint(chunk.chunk_id for chunk in private)
+    assert {chunk.text for chunk in shared} == {chunk.text for chunk in private}
+    query_embedding = await embedder.embed_query("greenhouse")
+    hits = await store.search_dense(
+        tenant_id="team", collection_id="docs", query_embedding=query_embedding,
+        principal=Principal(tenant_id="team", user_id="reader"), top_k=1,
+    )
+    assert [hit.chunk.chunk_id for hit in hits] == [chunk.chunk_id for chunk in shared]
+    await store.delete_document("team", "docs", "private")
+    shared_after_delete = await store.get_document_chunks("team", "docs", "shared")
+    assert [chunk.chunk_id for chunk in shared_after_delete] == [chunk.chunk_id for chunk in shared]
 
 
 @pytest.mark.contract
@@ -339,7 +409,7 @@ async def test_store_hybrid_acl_in_query_and_tenant_isolation(store: Store) -> N
         generation_id=col_a.active_generation_id,
         document_id="doc-hr",
         position=0,
-        text="Executive compensation and salary bands for 2026.",
+        text="Compensation compensation compensation.",
         display_name="Salaries 2026",
         metadata={"dept": "hr"},
         acl=doc_hr.acl,
@@ -367,7 +437,7 @@ async def test_store_hybrid_acl_in_query_and_tenant_isolation(store: Store) -> N
         display_name="Deployment Runbook",
         metadata={"dept": "eng"},
         acl=doc_eng.acl,
-        embedding=_unit_vec(0),
+        embedding=_unit_vec(1),
     )
 
     doc_other_tenant = DocumentRecord(
@@ -401,19 +471,28 @@ async def test_store_hybrid_acl_in_query_and_tenant_isolation(store: Store) -> N
     eng_user = Principal(tenant_id="tenant-a", user_id="u1", roles=["eng"])
     hr_user = Principal(tenant_id="tenant-a", user_id="u2", roles=["hr"])
 
-    # Engineer must NOT see HR doc or Tenant B doc in either sparse or dense search
+    # The restricted passage ranks first when authorized and must leave the
+    # engineer's only candidate slot available in both retrieval arms.
+    sparse_hr = await store.search_sparse(
+        tenant_id="tenant-a", collection_id="docs", query="compensation", principal=hr_user, top_k=1
+    )
+    assert [r.chunk.chunk_id for r in sparse_hr] == ["chunk-hr-1"]
     sparse_eng = await store.search_sparse(
-        tenant_id="tenant-a", collection_id="docs", query="compensation", principal=eng_user, top_k=10
+        tenant_id="tenant-a", collection_id="docs", query="compensation", principal=eng_user, top_k=1
     )
     dense_eng = await store.search_dense(
         tenant_id="tenant-a",
         collection_id="docs",
         query_embedding=_unit_vec(0),
         principal=eng_user,
-        top_k=10,
+        top_k=1,
     )
     assert [r.chunk.chunk_id for r in sparse_eng] == ["chunk-eng-1"]
     assert [r.chunk.chunk_id for r in dense_eng] == ["chunk-eng-1"]
+    dense_hr_top = await store.search_dense(
+        tenant_id="tenant-a", collection_id="docs", query_embedding=_unit_vec(0), principal=hr_user, top_k=1
+    )
+    assert [r.chunk.chunk_id for r in dense_hr_top] == ["chunk-hr-1"]
 
     # HR user sees both public eng doc and hr doc, still never tenant-b
     dense_hr = await store.search_dense(

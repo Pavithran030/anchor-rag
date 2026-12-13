@@ -78,6 +78,8 @@ The default setup needs no external database. Install an extra and configure the
 
 For example, install PostgreSQL support with `python -m pip install "anchor-rag[postgres]"`. Run one API worker per deployment because jobs, source registrations, audit records, and rate limits depend on local state.
 
+With ACL enforcement enabled, retrieval limits apply to eligible passages. Native pgvector ranks the scoped vectors by exact cosine distance. An ACL-only update changes document and passage permissions across stored generations without re-embedding. Cache keys include the caller's access scope, the index generation, and the collection version, so a revoked caller cannot reuse a cached answer on a subsequent request.
+
 ## Evaluate refusals and clarification
 
 From the source checkout, run the [offline calibration pilot](https://github.com/Pavithran030/anchor-rag/tree/main/examples/calibration) with `uv run python -m examples.calibration.run`. It tunes on 45 synthetic questions and reports outcomes for 15 held-back questions. Reports distinguish unsupported answers, unnecessary refusals, clarification requests, and provider failures.

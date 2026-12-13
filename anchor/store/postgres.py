@@ -1,9 +1,8 @@
 """PostgreSQL Store adapter: full Store port with FTS, generations, ACL-in-query, and pgvector.
 
 * Sparse retrieval uses a generated ``tsvector`` column with a GIN index (OR semantics, ts_rank).
-* Dense retrieval uses ``pgvector`` (HNSW, cosine) when the extension is available. Without it the
-  adapter stores ``real[]`` embeddings and ranks ACL-eligible rows client-side with numpy, so the
-  adapter also works on managed Postgres offerings without pgvector (at smaller scale).
+* Dense retrieval ranks scope-filtered vectors by exact cosine distance using ``pgvector``.
+  Without the extension the adapter stores ``real[]`` embeddings and ranks eligible rows with numpy.
 * Deletions and ACL updates apply to every generation (erasure survives rollback).
 * Connections come from ``psycopg_pool`` when installed, else a single lock-guarded connection.
 """
@@ -346,12 +345,6 @@ class PostgresPgvectorStore:
                 "(tenant_id, collection_id, created_at DESC)",
             ):
                 await conn.execute(ddl)
-            if self.has_pgvector:
-                await conn.execute(
-                    "CREATE INDEX IF NOT EXISTS anchor_chunks_hnsw_idx ON anchor_chunks "
-                    "USING hnsw (embedding vector_cosine_ops)"
-                )
-
     # ------------------------------------------------------------------ mappers
 
     @staticmethod
@@ -1056,18 +1049,31 @@ class PostgresPgvectorStore:
                 return []
             if self.has_pgvector:
                 vec = _vec_literal(query_embedding)
+                # A global ANN index can spend its scan budget on rows the caller
+                # cannot see. Rank the scoped vectors exactly before loading passages.
                 rows = await self._fetchall(
                     conn,
                     f"""
-                    SELECT {cols}, 1 - (c.embedding <=> %s::vector) AS cosine_score
-                    FROM anchor_chunks c
-                    WHERE c.tenant_id = %s AND c.collection_id = %s AND c.generation_id = %s
-                      AND NOT c.is_parent AND c.embedding IS NOT NULL
-                      AND {acl_sql} AND {meta_sql}
-                    ORDER BY c.embedding <=> %s::vector ASC, c.chunk_id ASC
-                    LIMIT %s
+                    WITH eligible AS MATERIALIZED (
+                        SELECT c.chunk_id, c.embedding
+                        FROM anchor_chunks c
+                        WHERE c.tenant_id = %s AND c.collection_id = %s AND c.generation_id = %s
+                          AND NOT c.is_parent AND c.embedding IS NOT NULL
+                          AND {acl_sql} AND {meta_sql}
+                    ), nearest AS (
+                        SELECT chunk_id, embedding <=> %s::vector AS distance
+                        FROM eligible
+                        ORDER BY distance ASC, chunk_id ASC
+                        LIMIT %s
+                    )
+                    SELECT {cols}, 1 - n.distance AS cosine_score
+                    FROM nearest n
+                    JOIN anchor_chunks c ON c.tenant_id = %s AND c.collection_id = %s
+                        AND c.generation_id = %s AND c.chunk_id = n.chunk_id
+                    ORDER BY n.distance ASC, n.chunk_id ASC
                     """,
-                    (vec, tenant_id, collection_id, gen, *acl_params, *meta_params, vec, top_k),
+                    (tenant_id, collection_id, gen, *acl_params, *meta_params, vec, top_k,
+                     tenant_id, collection_id, gen),
                 )
                 scored = [(float(r["cosine_score"]), r) for r in rows]
             else:
