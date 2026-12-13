@@ -64,15 +64,21 @@ async def test_restricted_corpus_never_reaches_unauthorized_reranker_model_or_ca
         config=config, store=store, embedder=HashDenseEmbedder(dimension=8),
         reranker=RecordingReranker(), providers=[StaticTestProvider(handler=answer_from_context)],
     )
-    for tenant, doc_id, body, acl in (
-        ("team", "restricted", private, ACL(visibility="restricted", owner_id="owner", allowed_roles=["ops"], allowed_users=["allowed"])),
-        ("team", "public", public, ACL(visibility="public")),
-        ("other", "public", public, ACL(visibility="public")),
-    ):
-        await engine.ingestion.ingest_document(DocumentInput(
+    documents = [
+        DocumentInput(
             tenant_id=tenant, collection_id="docs", document_id=doc_id, source_uri=f"{doc_id}.txt",
             display_name=f"{doc_id}.txt", content=body, acl=acl,
-        ))
+        )
+        for tenant, doc_id, body, acl in (
+            ("team", "restricted", private, ACL(
+                visibility="restricted", owner_id="owner", allowed_roles=["ops"], allowed_users=["allowed"],
+            )),
+            ("team", "public", public, ACL(visibility="public")),
+            ("other", "public", public, ACL(visibility="public")),
+        )
+    ]
+    for document in documents:
+        await engine.ingestion.ingest_document(document)
 
     query = "What is the deployment marker for rollback?"
     owner = Principal(tenant_id="team", user_id="owner")
@@ -117,13 +123,9 @@ async def test_restricted_corpus_never_reaches_unauthorized_reranker_model_or_ca
     active = await store.get_collection("team", "docs")
     assert active is not None
     original_generation = active.active_generation_id
-    replacement = await store.create_generation("team", "docs")
-    for document_id in ("public", "restricted"):
-        doc = await store.get_document("team", "docs", document_id)
-        assert doc is not None
-        chunks = await store.get_document_chunks("team", "docs", document_id)
-        await store.upsert_document_and_chunks(doc, chunks, generation_id=replacement.generation_id)
-    await store.activate_generation("team", "docs", replacement.generation_id)
+    await engine.ingestion.reindex_collection(
+        "team", "docs", [document for document in documents if document.tenant_id == "team"],
+    )
     answer = await engine.controller.run(query=query, principal=allowed, collection_id="docs")
     assert private in answer.answer and not answer.cache_hit
     assert (await engine.controller.run(query=query, principal=allowed, collection_id="docs")).cache_hit
