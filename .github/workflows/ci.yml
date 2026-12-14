@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --locked
-      - run: uv run ruff check anchor tests
+      - run: uv run ruff check src tests examples
       - run: uv run mypy
 
   test:
@@ -53,19 +53,29 @@ jobs:
           python-version: "3.12"
       - run: uv build
       - run: uvx twine check --strict dist/*
-      - name: Wheel contains console assets and typing marker
+      - name: Verify wheel package boundary
         run: |
           python - <<'PY'
-          import glob, zipfile
-          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
-          for required in ("anchor/_console/index.html", "anchor/py.typed", "anchor/LICENSE"):
-              assert required in names, required
-          assert not any(n.startswith("tests/") for n in names)
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          (wheel,) = Path("dist").glob("*.whl")
+          with ZipFile(wheel) as archive:
+              names = set(archive.namelist())
+          required = {
+              "anchor/_console/index.html", "anchor/_console/styles.css", "anchor/_console/app.js",
+              "anchor/py.typed", "anchor/LICENSE",
+          }
+          assert required <= names, required - names
+          metadata = "-".join(wheel.name.split("-")[:2]) + ".dist-info/"
+          outside = {name for name in names if not name.startswith(("anchor/", metadata))}
+          assert not outside, outside
           PY
       - name: Smoke-test the installed wheel
         run: |
           python -m venv /tmp/smoke
           /tmp/smoke/bin/pip install dist/*.whl
+          cd /tmp/smoke
           /tmp/smoke/bin/anchor version
           /tmp/smoke/bin/python -c "import anchor; print(anchor.__version__)"
       - uses: actions/upload-artifact@v4

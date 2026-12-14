@@ -10,6 +10,8 @@ build/
 venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.pytest-*/
 .coverage
 htmlcov/
 .hypothesis/
@@ -28,13 +30,15 @@ htmlcov/
 
 # Benchmarks & generated artifacts
 results/
+docs/diagrams/
 .impeccable/
+
+# Local workspace files
+/.local/
+/comment.txt
 
 # OS / Editors
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-comment.txt
-# ANCHOR_FEEDBACK_AND_PLAN.md
-docs/*

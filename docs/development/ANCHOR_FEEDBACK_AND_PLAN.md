@@ -1,12 +1,12 @@
 # Anchor feedback, replies, and development plan
 
-Source: [comment.txt](comment.txt). This file preserves all 15 comments, the follow-up to comment 5, and the drafted replies. Use the replies as public drafts. The development plan records work to validate or build, including items discussed publicly.
+This file preserves all 15 comments, the follow-up to comment 5, and the drafted replies. The original `comment.txt` is a local workspace file. The development plan records work to validate or build, including items discussed publicly.
 
 ## Project context
 
 Anchor is a local-first retrieval-augmented generation (RAG) engine for answering questions from indexed documents. Its relevant features include tenant isolation, document access control lists (ACLs), hybrid retrieval, provider data policies, corrective RAG (CRAG) query rewrites, configurable ingestion redaction for personally identifiable information (PII), and evidence verification before returning an answer.
 
-The public replies describe the current design and work in progress. The 60-question calibration pilot is a proposed dataset. Backend coverage and new features should be described as complete only after their acceptance checks pass. See the [README](README.md), [privacy documentation](PRIVACY.md), and [package audit](PACKAGE_AUDIT.md).
+The public replies describe the design and work in progress at the time they were drafted. The [implementation and verification](#implementation-and-verification) section records the completed calibration pilot and backend coverage. See the [README](../../README.md), [privacy documentation](../../PRIVACY.md), and [package audit](PACKAGE_AUDIT.md).
 
 ## Which feedback maps to project work?
 
@@ -277,7 +277,7 @@ The public replies describe the current design and work in progress. The 60-ques
 | Privacy and evidence checks | Added checks for redacted embedding input, model prompts, and citations. Operational traces omit query text by default. Opted-in traces apply best-effort PII redaction. Saved evaluation reports are scoped to their creator or a tenant administrator. |
 | Evaluation and query rewrites | Reports separate answers, refusals, clarification requests, and unavailable responses. Rewrite diagnostics show attempt scores, evidence IDs, and missing labeled terms. Numeric and negated constraints now survive rejected rewrites, and grading uses the original intent. |
 | Clarification | Added an opt-in metadata rule that asks a configured question when strong results point to multiple authorized variants. JSON and streaming return the same clarification outcome. |
-| Calibration pilot | Added a versioned synthetic dataset and runnable baseline in [examples/calibration](examples/calibration). Threshold 0.75 was selected on 45 cases. On the 15 held-back cases, all five answerable cases were answered, all five ambiguous cases prompted clarification, and all five unanswerable cases were refused. There were zero unsupported answers and zero unnecessary refusals on this pilot. |
+| Calibration pilot | Added a versioned synthetic dataset and runnable baseline in [examples/calibration](../../examples/calibration). Threshold 0.75 was selected on 45 cases. On the 15 held-back cases, all five answerable cases were answered, all five ambiguous cases prompted clarification, and all five unanswerable cases were refused. There were zero unsupported answers and zero unnecessary refusals on this pilot. |
 
 The full local suite returned **184 passed and 4 skipped** with memory, SQLite, local Qdrant, and PostgreSQL array fallback. Live Redis, native pgvector, and Qdrant service mode still require backend CI. The calibration result describes this small synthetic collection. Repeat the pilot with representative documents before adopting its threshold for a deployment.
 

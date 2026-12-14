@@ -87,10 +87,10 @@ anchor = "anchor.cli.main:app"
 entrypoint = "anchor.api.app:app"
 
 [tool.hatch.version]
-path = "anchor/__init__.py"
+path = "src/anchor/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["anchor"]
+packages = ["src/anchor"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "LICENSE" = "anchor/LICENSE"
@@ -99,8 +99,9 @@ packages = ["anchor"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-  "/anchor",
+  "/src/anchor",
   "/tests",
+  "/examples/calibration",
   "/pyproject.toml",
   "/README.md",
   "/LICENSE",
@@ -165,7 +166,7 @@ ignore = [
 
 [tool.mypy]
 python_version = "3.11"
-packages = ["anchor"]
+files = ["src/anchor"]
 strict = true
 warn_unused_ignores = false
 ignore_missing_imports = true

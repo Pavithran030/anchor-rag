@@ -1,7 +1,7 @@
 name: Release
 
 # Publishing uses PyPI Trusted Publishing (OIDC): no API token is stored in GitHub.
-#  * Push a tag `vX.Y.Z` (matching anchor/__init__.py) to publish to PyPI and GitHub Releases.
+#  * Push a tag `vX.Y.Z` (matching src/anchor/__init__.py) to publish to PyPI and GitHub Releases.
 #  * Run this workflow manually ("Run workflow") to do a dry run on TestPyPI.
 
 on:
@@ -23,13 +23,13 @@ jobs:
       - name: Tag must match package version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          VERSION=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('anchor/__init__.py').read()).group(1))")
+          VERSION=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('src/anchor/__init__.py').read()).group(1))")
           if [[ "v$VERSION" != "$GITHUB_REF_NAME" ]]; then
-            echo "::error file=anchor/__init__.py::Release tag $GITHUB_REF_NAME does not match package version $VERSION. Set the package version before creating a release tag."
+            echo "::error file=src/anchor/__init__.py::Release tag $GITHUB_REF_NAME does not match package version $VERSION. Set the package version before creating a release tag."
             exit 1
           fi
       - run: uv sync --locked
-      - run: uv run ruff check anchor tests
+      - run: uv run ruff check src tests examples
       - run: uv run mypy
       - run: uv run pytest -q
       - run: uv build

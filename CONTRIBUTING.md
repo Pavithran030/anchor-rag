@@ -19,25 +19,32 @@ By submitting a pull request or patch, you certify that you have the legal right
 ```bash
 git clone https://github.com/Pavithran030/anchor-rag.git
 cd anchor-rag
-uv sync --python 3.11
-uv run ruff check anchor/ tests/
+uv sync --locked --python 3.11
+uv run ruff check src tests examples
 uv run mypy
 uv run pytest
 ```
 
 Please keep test coverage passing with zero lint warnings (`ruff check`) and include targeted tests for every new feature or bug fix.
 
+The installable package lives under `src/anchor`. The SDK, CLI, HTTP server, MCP server, and bundled console use that package. Tests and calibration examples live beside the package source and are excluded from the wheel.
+
 ## Releases
 
 The [PyPI project publishing settings](https://pypi.org/manage/project/anchor-rag/settings/publishing/) must contain a GitHub Actions Trusted Publisher for owner `Pavithran030`, repository `anchor-rag`, workflow `release.yml`, and environment `pypi`. If the old `Anchor-Engine` publisher remains, remove it after confirming the new entry is registered. The GitHub `pypi` environment must allow the release tag to deploy. Required reviewers pause publishing until they approve.
 
-Set the next package version in `anchor/__init__.py`, update `CHANGELOG.md`, and commit the release changes. Push a new tag that matches the package version, such as `v0.1.3`.
+Set the next package version in `src/anchor/__init__.py`, update `CHANGELOG.md`, and commit and push the release changes. Create a tag that matches the package version on that commit. For example, for version `0.1.4`:
 
 ```bash
-git tag -a v0.1.3 -m "Release 0.1.3"
-git push origin v0.1.3
+git tag -a v0.1.4 -m "Release 0.1.4"
+git push origin v0.1.4
 ```
 
 The Release workflow runs the build and backend checks, publishes to PyPI, and creates a public GitHub Release with generated notes, the wheel, and the source distribution. The workflow summary links to the published release. Running the workflow manually uses TestPyPI.
 
 The rename from `Anchor-Engine` to `anchor-rag` appears in the [historical PyPI provenance](https://docs.pypi.org/using-pypi/package-security/provenance/#change-of-provenance). Earlier signatures retain the repository name recorded at upload. Future tagged builds use `anchor-rag`.
+
+## Development records
+
+- [Package audit and remediation](docs/development/PACKAGE_AUDIT.md)
+- [Feedback and development plan](docs/development/ANCHOR_FEEDBACK_AND_PLAN.md)
