@@ -88,29 +88,38 @@ class HybridRetriever:
         generation_id: str | None = None,
         query_embedding: list[float] | None = None,
     ) -> list[ScoredChunk]:
-        q_vec = query_embedding or await self.embedder.embed_query(query)
+        if self.dense_weight <= 0 and self.sparse_weight <= 0:
+            return []
 
-        sparse_task = self.store.search_sparse(
-            tenant_id=tenant_id,
-            collection_id=collection_id,
-            query=query,
-            principal=principal,
-            top_k=candidates_per_arm,
-            metadata_filter=metadata_filter,
-            generation_id=generation_id,
-            require_acl=require_acl,
-        )
-        dense_task = self.store.search_dense(
-            tenant_id=tenant_id,
-            collection_id=collection_id,
-            query_embedding=q_vec,
-            principal=principal,
-            top_k=candidates_per_arm,
-            metadata_filter=metadata_filter,
-            generation_id=generation_id,
-            require_acl=require_acl,
-        )
-        sparse_hits, dense_hits = await asyncio.gather(sparse_task, dense_task)
+        async def sparse_search() -> list[ScoredChunk]:
+            return await self.store.search_sparse(
+                tenant_id=tenant_id,
+                collection_id=collection_id,
+                query=query,
+                principal=principal,
+                top_k=candidates_per_arm,
+                metadata_filter=metadata_filter,
+                generation_id=generation_id,
+                require_acl=require_acl,
+            )
+        async def dense_search() -> list[ScoredChunk]:
+            q_vec = query_embedding if query_embedding is not None else await self.embedder.embed_query(query)
+            return await self.store.search_dense(
+                tenant_id=tenant_id,
+                collection_id=collection_id,
+                query_embedding=q_vec,
+                principal=principal,
+                top_k=candidates_per_arm,
+                metadata_filter=metadata_filter,
+                generation_id=generation_id,
+                require_acl=require_acl,
+            )
+        if self.dense_weight and self.sparse_weight:
+            dense_hits, sparse_hits = await asyncio.gather(dense_search(), sparse_search())
+        elif self.dense_weight:
+            dense_hits, sparse_hits = await dense_search(), []
+        else:
+            dense_hits, sparse_hits = [], await sparse_search()
 
         fused = reciprocal_rank_fusion(
             [dense_hits, sparse_hits],

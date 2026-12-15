@@ -2,7 +2,13 @@
 
 The project now lives at [Pavithran030/anchor-rag](https://github.com/Pavithran030/anchor-rag). Use the current repository name to browse the source for [0.1.0](https://github.com/Pavithran030/anchor-rag/tree/v0.1.0) and [0.1.1](https://github.com/Pavithran030/anchor-rag/tree/v0.1.1). The GitHub repository was previously named `Anchor-Engine`. PyPI attestations record the repository and workflow identity used when each file was published.
 
-## Unreleased
+## 0.1.4
+
+- Preserve matched passages when expanded context exceeds the budget and skip disabled retrieval arms.
+- Improve local reranking of tied candidates using distinctive query terms.
+- Check cited numbers, common units, competing subjects, and explicit can/cannot contradictions.
+- Report recall among the first five passages and measure answer latency on cache hits and early returns.
+- Count actual provider attempts during grading and query rewriting. Add an offline 60-question support benchmark and shorten conversational prefixes on retrieval retries.
 
 - Moved the Python package source to `src/anchor`. The installed import remains `anchor`.
 - Removed the unused `anchor.control.LangGraphCRAGAdapter`. Use `AnchorEngine.answer()` and `AnchorEngine.stream_answer()` for grounded answers.

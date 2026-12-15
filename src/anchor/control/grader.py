@@ -10,7 +10,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from anchor.core.models import DataPolicy, GraderFailurePolicy, ScoredChunk
-from anchor.generate.cascade import ProviderCascade
+from anchor.generate.cascade import ProviderCascade, StructuredCallStats
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.I)
 
@@ -114,12 +114,14 @@ class BatchedGrader:
             },
         ]
 
+        stats = StructuredCallStats()
         try:
             raw, _ = await self.cascade.call_structured(
                 messages=messages,
                 allowed_policies=allowed_policies,
                 max_tokens=400,
                 json_mode=True,
+                stats=stats,
             )
             parsed = extract_json_object(raw)
             validated = BatchedGradeOutput.model_validate(parsed)
@@ -129,20 +131,20 @@ class BatchedGrader:
                 for idx in sorted(relevant_indices)
                 if 0 <= idx < len(candidates)
             ]
-            return GradingDecision(relevant_chunks=kept, llm_calls=1)
+            return GradingDecision(relevant_chunks=kept, llm_calls=stats.attempts)
         except Exception as exc:
             if failure_policy == "fail_open":
                 return GradingDecision(
                     relevant_chunks=list(candidates),
                     grader_errored=True,
                     fail_open_triggered=True,
-                    llm_calls=1,
+                    llm_calls=stats.attempts,
                     error_detail=str(exc),
                 )
             return GradingDecision(
                 relevant_chunks=[],
                 grader_errored=True,
                 fail_open_triggered=False,
-                llm_calls=1,
+                llm_calls=stats.attempts,
                 error_detail=str(exc),
             )

@@ -20,6 +20,11 @@ from anchor.generate.sanitizer import (
 )
 
 
+@dataclass
+class StructuredCallStats:
+    attempts: int = 0
+
+
 class CircuitBreaker:
     """Per-provider circuit breaker protecting against cascading outage retries."""
 
@@ -117,6 +122,7 @@ class ProviderCascade:
         allowed_policies: list[DataPolicy] | None = None,
         max_tokens: int = 512,
         json_mode: bool = True,
+        stats: StructuredCallStats | None = None,
     ) -> tuple[str, str]:
         """Execute a utility LLM call (grading/rewriting) across eligible providers."""
         eligible = self._eligible_providers(allowed_policies)
@@ -132,6 +138,8 @@ class ProviderCascade:
             call_timeout = min(self.config.timeout_s, remaining)
             breaker = self._breakers.setdefault(provider.name, CircuitBreaker())
             try:
+                if stats is not None:
+                    stats.attempts += 1
                 raw = await asyncio.wait_for(
                     provider.generate(
                         messages,

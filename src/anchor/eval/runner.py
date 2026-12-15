@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -61,6 +62,7 @@ class OutcomeCounts(BaseModel):
 class LaneEvalMetrics(BaseModel):
     count: int = 0
     recall_at_20: float = 0.0
+    recall_at_5: float = 0.0
     ndcg_at_10: float = 0.0
     mrr: float = 0.0
     faithfulness: float = 0.0
@@ -81,6 +83,7 @@ class EvalReport(BaseModel):
     total_queries: int = 0
     estimation_method: str = "lexical_grounding_estimate"
     recall_at_20: float = 0.0
+    recall_at_5: float = 0.0
     precision_at_5: float = 0.0
     ndcg_at_10: float = 0.0
     mrr: float = 0.0
@@ -169,6 +172,7 @@ async def evaluate_engine(
         return EvalReport(collection_id=collection_id)
 
     recalls: list[float] = []
+    recalls_at_5: list[float] = []
     precisions: list[float] = []
     ndcgs: list[float] = []
     mrrs: list[float] = []
@@ -196,10 +200,12 @@ async def evaluate_engine(
         search_res = await engine.search(
             item.question, principal=principal, collection_id=collection_id, top_k=20
         )
+        answer_start = time.perf_counter()
         ans_res = await engine.answer(
             item.question, principal=principal, collection_id=collection_id
         )
 
+        answer_latency_ms = (time.perf_counter() - answer_start) * 1000
         # Several chunks can come from one document: rank documents, not chunks.
         retrieved_docs = list(dict.fromkeys(r.chunk.document_id for r in search_res.results))
         rel_docs = set(item.relevant_doc_ids)
@@ -210,6 +216,10 @@ async def evaluate_engine(
             rel_docs = set(item.relevant_chunk_ids)
 
         if expected == "answer" and rel_docs:
+            first_five = [hit.chunk.chunk_id if chunk_labels else hit.chunk.document_id
+                          for hit in search_res.results[:5]]
+            r5 = recall_at_k(rel_docs, first_five, 5)
+            recalls_at_5.append(r5)
             r20 = recall_at_k(rel_docs, retrieved_docs, 20)
             p5 = precision_at_k(rel_docs, retrieved_docs, 5)
             n10 = ndcg_at_k(rel_docs, retrieved_docs, 10)
@@ -219,7 +229,7 @@ async def evaluate_engine(
             ndcgs.append(n10)
             mrrs.append(rr)
         else:
-            r20, p5, n10, rr = 1.0, 1.0, 1.0, 1.0
+            r5, r20, p5, n10, rr = 1.0, 1.0, 1.0, 1.0, 1.0
 
         cited_docs = {c.chunk_id if chunk_labels else c.document_id for c in ans_res.citations}
         outcome = _answer_outcome(ans_res)
@@ -258,7 +268,7 @@ async def evaluate_engine(
             faiths.append(faith)
             relevancies.append(rel_score)
 
-        lat = ans_res.timings_ms.get("total_ms", 0.0)
+        lat = answer_latency_ms
         latencies.append(lat)
         llm_calls_list.append(ans_res.llm_calls)
 
@@ -287,6 +297,7 @@ async def evaluate_engine(
             {
                 "has_labels": float(bool(rel_docs) and expected == "answer"),
                 "r20": r20,
+                "r5": r5,
                 "n10": n10,
                 "mrr": rr,
                 "faith": faith,
@@ -307,6 +318,7 @@ async def evaluate_engine(
         by_lane[lane_name] = LaneEvalMetrics(
             count=len(rows),
             recall_at_20=_avg([r["r20"] for r in rows if r["has_labels"]]),
+            recall_at_5=_avg([r["r5"] for r in rows if r["has_labels"]]),
             ndcg_at_10=_avg([r["n10"] for r in rows if r["has_labels"]]),
             mrr=_avg([r["mrr"] for r in rows if r["has_labels"]]),
             faithfulness=_avg([r["faith"] for r in rows]),
@@ -322,12 +334,14 @@ async def evaluate_engine(
         collection_id=collection_id,
         total_queries=len(items),
         metric_samples={
+            "recall@5": len(recalls_at_5),
             "recall@20": len(recalls), "precision@5": len(precisions), "ndcg@10": len(ndcgs),
             "mrr": len(mrrs), "faithfulness": len(faiths), "answer_relevancy": len(relevancies),
             "citation_precision": len(cit_precs), "citation_recall": len(cit_recs),
             "router_acc": len(router_matches), "abstention_acc": len(abstention_matches),
         },
         recall_at_20=_avg(recalls),
+        recall_at_5=_avg(recalls_at_5),
         precision_at_5=_avg(precisions),
         ndcg_at_10=_avg(ndcgs),
         mrr=_avg(mrrs),
@@ -356,6 +370,7 @@ async def evaluate_engine(
 def check_ci_thresholds(report: EvalReport, fail_under: dict[str, float]) -> list[str]:
     """Check an EvalReport against CI gate thresholds (e.g. recall@20=0.85,faithfulness=0.90)."""
     metric_map = {
+        "recall@5": report.recall_at_5,
         "recall@20": report.recall_at_20,
         "precision@5": report.precision_at_5,
         "ndcg@10": report.ndcg_at_10,

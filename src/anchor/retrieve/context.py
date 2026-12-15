@@ -37,10 +37,6 @@ class ContextBuilder:
         self.expand_siblings = expand_siblings
         self.shield_sources = shield_sources
 
-    @staticmethod
-    def _estimate_tokens(text: str) -> int:
-        return max(1, len(text) // 4)
-
     async def build(
         self,
         *,
@@ -70,7 +66,7 @@ class ContextBuilder:
         citations: list[Citation] = []
         used_chunk_ids: list[str] = []
         seen_context_keys: set[str] = set()
-        tokens_used = 0
+        context_length = 0
         doc_num = 0
 
         for sc in scored_chunks:
@@ -79,8 +75,6 @@ class ContextBuilder:
             dedupe_key = parent.chunk_id if parent is not None else chunk.chunk_id
             if dedupe_key in seen_context_keys:
                 continue
-            seen_context_keys.add(dedupe_key)
-
             body_text = parent.text if parent is not None else chunk.text
 
             if self.expand_siblings and parent is None:
@@ -107,19 +101,27 @@ class ContextBuilder:
                 header_parts.append(f"Page {chunk.page}")
 
             header = "[" + " | ".join(header_parts) + "]\n"
-            remaining = self.token_budget - tokens_used - self._estimate_tokens(header)
-            if remaining < 32:
+            # Account for separators and headers in the same estimate as the final prompt.
+            prefix_len = context_length + (len("\n\n---\n\n") if blocks else 0)
+            remaining = self.token_budget * 4 - prefix_len - len(header)
+            if remaining < 128:
                 doc_num -= 1
                 continue
-            if self._estimate_tokens(body_text) > remaining:
-                # Truncate an oversized block (large parent / intact table) to the remaining budget.
-                body_text = body_text[: remaining * 4].rstrip() + " …"
+            if len(body_text) > remaining:
+                # Preserve the actual hit when expanding its neighborhood would bury it.
+                body_text = chunk.text
+                dedupe_key = chunk.chunk_id
+                if dedupe_key in seen_context_keys:
+                    doc_num -= 1
+                    continue
+                if len(body_text) > remaining:
+                    body_text = body_text[: remaining - 2].rstrip() + " …"
+            seen_context_keys.add(dedupe_key)
             block = header + body_text
-            est = self._estimate_tokens(block)
 
             evidence[ref_id] = body_text
             blocks.append(block)
-            tokens_used += est
+            context_length = prefix_len + len(block)
             used_chunk_ids.append(chunk.chunk_id)
             citations.append(
                 Citation(
@@ -130,7 +132,7 @@ class ContextBuilder:
                     public_url=chunk.public_url,
                     page=chunk.page,
                     section_path=chunk.section_path,
-                    excerpt=body_text[:280],
+                    excerpt=(chunk.text if chunk.text in body_text else body_text)[:280],
                     calibrated_score=sc.calibrated_score,
                 )
             )
@@ -139,6 +141,6 @@ class ContextBuilder:
             formatted_context="\n\n---\n\n".join(blocks),
             citations=citations,
             used_chunk_ids=used_chunk_ids,
-            estimated_tokens=tokens_used,
+            estimated_tokens=(context_length + 3) // 4,
             evidence=evidence,
         )

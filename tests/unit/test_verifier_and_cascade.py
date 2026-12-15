@@ -6,12 +6,26 @@ import asyncio
 
 import pytest
 
+from anchor.control.rewriter import QueryRewriter
 from anchor.core.config import GenerationConfig, VerifyConfig
 from anchor.core.errors import ProviderError
 from anchor.core.models import ACL, ChunkRecord, Citation
 from anchor.generate.cascade import CircuitBreaker, ProviderCascade
 from anchor.generate.providers import StaticTestProvider
 from anchor.generate.verifier import ClaimCitationVerifier
+
+
+@pytest.mark.unit
+async def test_rewrite_counts_real_provider_attempts_and_preserves_constraints() -> None:
+    def unavailable(*args, **kwargs):
+        raise ProviderError("offline", retryable=True)
+
+    query = "How long can XZ-900 run without power?"
+    for providers, expected in [([], 0), ([StaticTestProvider(handler=unavailable)], 1)]:
+        rewriter = QueryRewriter(cascade=ProviderCascade(providers=providers, config=GenerationConfig()))
+        rewritten, attempts = await rewriter.rewrite(original_query=query, previous_queries=[], attempt=0)
+        assert rewritten == "XZ-900 run without power"
+        assert attempts == expected
 
 
 @pytest.mark.unit
@@ -152,9 +166,38 @@ def test_claim_citation_verifier_flags_unsupported_claims() -> None:
 
     good = verifier.verify("Anchor uses Reciprocal Rank Fusion with k equals 60 [Document 1].", [chunk], citations)
     assert good.verified is True
+    assert verifier.verify("Anchor uses k equals 60. [Document 1]", [chunk], citations).verified
+    for claim in (
+        "Anchor uses Reciprocal Rank Fusion with k equals 600.",
+        "Anchor uses Reciprocal Rank Fusion with k equals 600 [Document 1].",
+        "Anchor uses Reciprocal Rank Fusion [Document 1] [Document 9].",
+        "Despite insufficient context, Anchor uses k equals 600 [Document 1].",
+    ):
+        assert verifier.verify(claim, [chunk], citations).abstained
 
     bad = verifier.verify(
         "Anchor uses Cassandra and sends payments via Stripe [Document 1].", [chunk], citations
     )
     assert bad.verified is False
     assert len(bad.warnings) >= 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("claim", "supported"), [
+    ("Basic retains logs for 30 days", True),
+    ("Basic retains logs for 90 days", False),
+    ("Pro retains logs for 90 days", True),
+    ("Basic retains logs for 30 hours", False),
+    ("Guests cannot export logs", True),
+    ("Guests can export logs", False),
+    ("Admins cannot export logs", False),
+    ("Admins can export logs", True),
+])
+def test_cited_policy_details(claim: str, supported: bool) -> None:
+    source = Citation(ref_id="Document 1", chunk_id="c", document_id="d", display_name="Policy",
+                      excerpt="Basic retains logs for 30 days. Pro retains logs for 90 days. "
+                              "Guests cannot export logs. Admins can export logs.")
+    verifier = ClaimCitationVerifier(VerifyConfig(mode="strict", on_unsupported="abstain"))
+    result = verifier.verify(f"{claim} [Document 1].", [], [source])
+    assert result.verified == supported
+    assert result.abstained != supported

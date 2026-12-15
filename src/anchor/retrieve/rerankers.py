@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import os
 import re
+from collections import Counter
+from itertools import pairwise
 from typing import Any
 
 import httpx
@@ -36,40 +38,38 @@ class LexicalCrossEncoderReranker:
     def model_name(self) -> str:
         return self._model_name
 
-    def _score_pair(self, query: str, candidate: ScoredChunk) -> float:
-        q_tokens = _TOKEN_RE.findall(query.casefold())
-        d_text = candidate.chunk.searchable_text.casefold()
-        d_tokens = _TOKEN_RE.findall(d_text)
-        if not q_tokens or not d_tokens:
-            return 0.0
-
-        q_set = set(q_tokens)
-        d_set = set(d_tokens)
-        # Filter ultra-common function words when non-empty content words exist
-        stop = {"the", "a", "an", "is", "are", "of", "to", "in", "for", "and", "or", "what", "how", "why"}
-        q_content = {t for t in q_set if t not in stop} or q_set
-
-        coverage = len(q_content & d_set) / len(q_content)
-
-        # Bigram proximity match
-        q_bigrams = {f"{q_tokens[i]}_{q_tokens[i+1]}" for i in range(len(q_tokens) - 1)}
-        d_bigrams = {f"{d_tokens[i]}_{d_tokens[i+1]}" for i in range(len(d_tokens) - 1)}
-        bigram_overlap = (len(q_bigrams & d_bigrams) / len(q_bigrams)) if q_bigrams else coverage
-
-        # Exact phrase bonus
-        phrase_bonus = 0.25 if query.strip().lower() in d_text else 0.0
-        dense_prior = max(0.0, candidate.dense_score or 0.0)
-        raw = 3.2 * coverage + 1.6 * bigram_overlap + 1.2 * dense_prior + phrase_bonus - 1.8
-        return raw
-
     async def rerank(
         self, query: str, candidates: list[ScoredChunk], top_k: int
     ) -> list[ScoredChunk]:
         if not candidates:
             return []
+        q_tokens = _TOKEN_RE.findall(query.casefold())
+        q_set = set(q_tokens)
+        # Filter ultra-common function words when non-empty content words exist
+        stop = {"the", "a", "an", "is", "are", "of", "to", "in", "for", "and", "or", "what", "how", "why"}
+        q_content = {t for t in q_set if t not in stop} or q_set
+
+        q_bigrams = set(pairwise(q_tokens))
+        phrase = query.strip().casefold()
+        frequencies: Counter[str] = Counter()
+        matches: dict[str, set[str]] = {}
         out: list[ScoredChunk] = []
         for cand in candidates:
-            raw = self._score_pair(query, cand)
+            d_text = cand.chunk.searchable_text.casefold()
+            tokens = _TOKEN_RE.findall(d_text)
+            matched = q_content.intersection(tokens)
+            frequencies.update(matched)
+            matches[cand.chunk.chunk_id] = matched
+            coverage = len(matched) / len(q_content) if q_content else 0.0
+            bigram_overlap = (
+                len(q_bigrams.intersection(pairwise(tokens))) / len(q_bigrams)
+                if q_bigrams else coverage
+            )
+            raw = 0.0
+            if tokens and q_tokens:
+                phrase_bonus = 0.25 if phrase in d_text else 0.0
+                dense_prior = max(0.0, cand.dense_score or 0.0)
+                raw = 3.2 * coverage + 1.6 * bigram_overlap + 1.2 * dense_prior + phrase_bonus - 1.8
             cal = calibrate_logit_score(raw) if self.calibrate else raw
             updated_why = {
                 **cand.why,
@@ -85,9 +85,12 @@ class LexicalCrossEncoderReranker:
                     }
                 )
             )
+        # Prefer distinctive matched terms when primary relevance scores tie.
+        idf = {term: math.log((1 + len(candidates)) / (1 + count)) for term, count in frequencies.items()}
         out.sort(
             key=lambda item: (
                 -(item.calibrated_score or 0.0),
+                -math.fsum(idf[t] for t in matches[item.chunk.chunk_id]),
                 -item.rrf_score,
                 item.chunk.chunk_id,
             )

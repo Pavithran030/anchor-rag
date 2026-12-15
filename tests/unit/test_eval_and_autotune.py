@@ -103,6 +103,10 @@ async def test_eval_runner_synthetic_gen_and_autotune(tmp_path: Path) -> None:
         report = await evaluate_engine(engine=engine, items=loaded, collection_id="kb")
         assert report.total_queries == 2
         assert report.recall_at_20 >= 0.99
+        assert report.recall_at_5 >= 0.99
+        assert report.metric_samples["recall@5"] == 2
+        assert report.p50_latency_ms > 0
+        assert check_ci_thresholds(report, {"recall@5": 0.9}) == []
         assert "simple" in report.by_lane
         assert check_ci_thresholds(report, {"recall@20": 0.85, "router_acc": 0.90}) == []
         failures = check_ci_thresholds(report, {"recall@20": 1.01})

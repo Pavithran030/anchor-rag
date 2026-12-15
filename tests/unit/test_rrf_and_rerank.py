@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from anchor.core.models import ACL, ChunkRecord, DocumentRecord, Principal, ScoredChunk
@@ -96,3 +98,44 @@ async def test_reranker_calibration_and_hybrid_context_builder_parent_expansion(
     assert "/secret/local/path" not in built.formatted_context
     assert "Parent full section" in built.formatted_context
     assert len(built.citations) == 1  # parent deduplicated children sharing same parent!
+
+
+@pytest.mark.unit
+async def test_local_reranker_breaks_relevance_ties_with_distinctive_terms() -> None:
+    candidates = [
+        ScoredChunk(chunk=_chunk("a", "Reset instructions.")),
+        ScoredChunk(chunk=_chunk("b", "Reset your password.")),
+        ScoredChunk(chunk=_chunk("z", "XZ900 troubleshooting manual.")),
+    ]
+    hits = await LexicalCrossEncoderReranker().rerank("XZ900 reset", candidates, top_k=1)
+    assert hits[0].chunk.chunk_id == "z"
+
+
+@pytest.mark.unit
+async def test_oversized_parent_preserves_each_retrieved_passage() -> None:
+    first = _chunk("a", "Refunds take seven days.", parent_id="p")
+    second = _chunk("b", "Returns require a receipt.", parent_id="p")
+    parent = _chunk("p", "Introduction. " * 80 + first.text + second.text, is_parent=True)
+    store = AsyncMock(spec=InMemoryStore)
+    store.get_chunks_by_ids.return_value = [parent]
+    context = await ContextBuilder(store=store, token_budget=96).build(
+        tenant_id="t1", collection_id="kb", principal=Principal(tenant_id="t1"),
+        scored_chunks=[ScoredChunk(chunk=first), ScoredChunk(chunk=second)],
+    )
+    assert list(context.evidence.values()) == [first.text, second.text]
+    assert [citation.excerpt for citation in context.citations] == [first.text, second.text]
+    assert context.estimated_tokens == (len(context.formatted_context) + 3) // 4 <= 96
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("dense", "sparse"), [(0, 1), (1, 0), (1, 1), (0, 0)])
+async def test_retrieval_executes_only_enabled_arms(dense: int, sparse: int) -> None:
+    store = AsyncMock(spec=InMemoryStore)
+    store.search_dense.return_value = store.search_sparse.return_value = []
+    embedder = AsyncMock(spec=HashDenseEmbedder)
+    retriever = HybridRetriever(store=store, embedder=embedder, reranker=LexicalCrossEncoderReranker(),
+                                dense_weight=dense, sparse_weight=sparse)
+    await retriever.retrieve_and_rerank(tenant_id="t1", collection_id="kb", query="returns",
+                                        principal=Principal(tenant_id="t1"))
+    assert store.search_sparse.await_count == sparse
+    assert store.search_dense.await_count == embedder.embed_query.await_count == dense
