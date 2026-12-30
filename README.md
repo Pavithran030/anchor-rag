@@ -12,34 +12,57 @@ Requires Python 3.11 or later. The distribution is named `anchor-rag`. The Pytho
 python -m pip install anchor-rag
 ```
 
-## Quick start
+## Add document chat to a Python app
 
-This example uses an in-memory index and the built-in extractive fallback. It returns a cited passage without calling a model provider.
+Index the text once, then call `anchor.ask()` whenever the user sends a message.
 
 ```python
-import asyncio
+import anchor
 
-from anchor import AnchorEngine, PipelineConfig
-
-
-async def main():
-    config = PipelineConfig()
-    config.store.backend = "memory"
-
-    async with AnchorEngine(config=config, providers=[]) as engine:
-        await engine.ingest_text(
-            "Customers can request a refund within 30 days of purchase.",
-            display_name="refund-policy.txt",
-            visibility="public",
-        )
-        response = await engine.answer("How long do customers have to request a refund?")
-        print(response.answer)
-        for citation in response.citations:
-            print(f"[{citation.ref_id}] {citation.display_name}")
-
-
-asyncio.run(main())
+anchor.add_text("Customers can request a refund within 30 days of purchase.", name="refund-policy.txt")
+reply = anchor.ask("How long do I have to request a refund?")
+print(reply)
 ```
+
+`reply` is a Python string. Display it as the assistant message in your existing chat UI. For follow-up questions, pass earlier turns from the same conversation as `history`. Your application owns that history. A runnable [terminal chat example](https://github.com/Pavithran030/anchor-rag/blob/main/examples/chat.py) shows the complete loop.
+
+```python
+history = [
+    {"role": "user", "content": "How long do I have to request a refund?"},
+    {"role": "assistant", "content": reply},
+]
+reply = anchor.ask("When does that period start?", history=history)
+```
+
+The functions open the workspace index for each call. The default SQLite index lives in `.anchor_data/` under the working directory and persists across restarts. Reuse a document name to update its contents. An existing `pipeline.yaml` supplies workspace configuration. Without a configured model, Anchor can return cited excerpts.
+
+For several calls, use a session to open the index once. The same module functions work inside the session.
+
+```python
+import anchor
+
+with anchor.session():
+    anchor.add_text("Refunds are available for 30 days.", name="refunds.txt")
+    for text in anchor.stream_answer("How long is the refund window?"):
+        print(text, end="", flush=True)
+```
+
+| Application operation | Python function |
+| --- | --- |
+| Reply text, streamed text, or answer with citations | `ask`, `stream_answer`, `answer` |
+| Retrieve ranked passages with scores | `search` |
+| Ingest with explicit metadata or permissions | `ingest_document`, `ingest_text` |
+| Manage registered sources and synchronization | `register_source`, `sync_source`, `run_source_sync_job`, `delete_source` |
+| Delete documents or erase an owner's data | `delete_document`, `delete_by_source`, `erase_owner_data` |
+| Manage index generations | `reindex_collection`, `rollback`, `purge_generations` |
+
+Each operation in the table also has an `_async` form. Use `async with anchor.session_async()` to share an engine in an async application. In-memory indexes require an open session. The synchronous `save_eval_run`, `get_eval_run`, `compliance_report`, and `enforce_source_policy` functions use the current session in either mode. Maintenance functions are trusted SDK operations. Apply your application's operator authorization before exposing them to users.
+
+For async handlers, use `await anchor.ask_async(message, history=history, principal=caller)`. In a multi-user application, derive `caller` from the authenticated session and pass it to both ingestion and answering. Text added with these helpers is restricted to its owner under the default ACL settings. Omitting the principal selects a single local user.
+
+For a long-running service, keep one `AnchorEngine` open over the application lifespan and display `(await engine.answer(message, principal=caller, conversation_history=history)).answer`. The full response also provides structured citations. Evaluation and AutoTune are separate developer workflows.
+
+## CLI and web console
 
 For a persistent local index and web console, run the following in a new project directory.
 
@@ -62,6 +85,16 @@ Open the [web console](http://127.0.0.1:8000/) or the [interactive API docs](htt
 - **Interfaces** include an async Python SDK, CLI, REST API, server-sent events, an OpenAI-compatible chat endpoint, and MCP.
 
 ## Configuration and deployment
+
+When overlapping documents crowd the search results, enable **maximal marginal relevance (MMR)** in `pipeline.yaml`. Anchor keeps the highest-ranked passage, then selects passages using their relevance rank and word overlap with the evidence already selected. It considers up to three times the requested result count from the permission-filtered pool. The setting applies to both search and answer retrieval. [Original MMR paper](https://doi.org/10.1145/290941.291025)
+
+```yaml
+retrieval:
+  reranker:
+    diversity_lambda: 0.65
+```
+
+The default weight of `1.0` preserves relevance ranking. Lower values favor different passages. To compare on the included support questions, run `python examples/calibration/field_eval.py` with and without `--diversity-lambda 0.65`.
 
 `anchor init` creates `pipeline.yaml` and a local data directory. To enable model generation, configure a provider in the YAML file or start with the [example environment file](https://github.com/Pavithran030/anchor-rag/blob/main/.env.example). The server defaults to loopback for local development. Before exposing it to a network, configure API keys or JWT authentication and use `anchor serve --require-auth`. Operator endpoints use a separate `X-Admin-Key`.
 

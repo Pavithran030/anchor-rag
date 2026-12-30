@@ -162,6 +162,7 @@ class RerankerConfig(ConfigModel):
     model: str = "lexical-calibrated-v1"
     provider: Literal["local", "hosted", "cross_encoder"] = "local"
     calibrate: bool = True
+    diversity_lambda: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
     @model_validator(mode="before")

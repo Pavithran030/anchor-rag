@@ -102,6 +102,7 @@ include = [
   "/src/anchor",
   "/tests",
   "/examples/calibration",
+    "/examples/chat.py",
   "/pyproject.toml",
   "/README.md",
   "/LICENSE",

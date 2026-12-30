@@ -2,6 +2,12 @@
 
 The project now lives at [Pavithran030/anchor-rag](https://github.com/Pavithran030/anchor-rag). Use the current repository name to browse the source for [0.1.0](https://github.com/Pavithran030/anchor-rag/tree/v0.1.0) and [0.1.1](https://github.com/Pavithran030/anchor-rag/tree/v0.1.1). The GitHub repository was previously named `Anchor-Engine`. PyPI attestations record the repository and workflow identity used when each file was published.
 
+## Unreleased
+
+- Add `anchor.add_text()` and `anchor.ask()` for document chat, with async equivalents and caller-supplied conversation history.
+- Expose structured search, streaming, ingestion, source management and index maintenance as module functions. Add sync and async sessions for repeated calls and in-memory indexes.
+- Add opt-in maximal marginal relevance reranking to reduce redundant evidence in the retrieval results.
+
 ## 0.1.4
 
 - Preserve matched passages when expanded context exceeds the budget and skip disabled retrieval arms.
