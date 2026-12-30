@@ -3,11 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections import defaultdict
 from typing import Any
 
 from anchor.core.interfaces import Embedder, Reranker, Store
 from anchor.core.models import Principal, ScoredChunk
+
+
+def _diversify(ranked: list[ScoredChunk], top_k: int, weight: float) -> list[ScoredChunk]:
+    """Rank-based maximal marginal relevance with lexical Jaccard redundancy."""
+    if not ranked or top_k <= 0:
+        return []
+    terms = [set(re.findall(r"\w+", hit.chunk.text.casefold())) for hit in ranked]
+    selected = [0]
+    remaining = list(range(1, len(ranked)))
+    redundancy = [0.0] * len(ranked)
+    while remaining and len(selected) < top_k:
+        previous = terms[selected[-1]]
+        for i in remaining:
+            common = len(previous & terms[i])
+            union = len(previous) + len(terms[i]) - common
+            redundancy[i] = max(redundancy[i], common / union if union else 1.0)
+        # A normalized rank works for local logits and hosted relevance scores alike.
+        best = max(remaining, key=lambda i: weight * (1 - i / len(ranked)) - (1 - weight) * redundancy[i])
+        selected.append(best)
+        remaining.remove(best)
+    return [ranked[i] for i in selected]
 
 
 def reciprocal_rank_fusion(
@@ -66,6 +88,7 @@ class HybridRetriever:
         rrf_k: int = 60,
         dense_weight: float = 1.0,
         sparse_weight: float = 1.0,
+        diversity_lambda: float = 1.0,
     ) -> None:
         self.store = store
         self.embedder = embedder
@@ -73,6 +96,7 @@ class HybridRetriever:
         self.rrf_k = rrf_k
         self.dense_weight = dense_weight
         self.sparse_weight = sparse_weight
+        self.diversity_lambda = diversity_lambda
 
     async def retrieve_and_rerank(
         self,
@@ -129,4 +153,7 @@ class HybridRetriever:
         if not fused:
             return []
 
-        return await self.reranker.rerank(query, fused, top_k=top_k)
+        if self.diversity_lambda == 1 or top_k < 2:
+            return await self.reranker.rerank(query, fused, top_k=top_k)
+        ranked = await self.reranker.rerank(query, fused, top_k=min(len(fused), 3 * top_k))
+        return _diversify(ranked, top_k, self.diversity_lambda)

@@ -160,6 +160,7 @@ class AnchorEngine:
             rrf_k=self.config.retrieval.fusion.k,
             dense_weight=self.config.retrieval.fusion.dense_weight,
             sparse_weight=self.config.retrieval.fusion.sparse_weight,
+            diversity_lambda=self.config.retrieval.reranker.diversity_lambda,
         )
         self.ingestion = IngestionPipeline(
             store=self.store,

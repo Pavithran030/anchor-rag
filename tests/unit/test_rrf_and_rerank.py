@@ -44,6 +44,25 @@ def test_reciprocal_rank_fusion_deterministic_tie_break() -> None:
 
 
 @pytest.mark.unit
+async def test_mmr_selects_complementary_passages_after_permission_filtered_search() -> None:
+    store = AsyncMock(spec=InMemoryStore)
+    hits = [ScoredChunk(chunk=_chunk(str(i), passage), calibrated_score=1 - i / 10)
+            for i, passage in enumerate(("Reset the switch first", "Reset the switch first", "Inspect the blue fuse"))]
+    store.search_sparse.return_value = hits
+    reranker = AsyncMock(spec=LexicalCrossEncoderReranker)
+    reranker.rerank.side_effect = lambda query, candidates, top_k: candidates[:top_k]
+    principal = Principal(user_id="technician")
+    for weight, expected in [(1.0, ["0", "1"]), (0.5, ["0", "2"])]:
+        retriever = HybridRetriever(store=store, embedder=HashDenseEmbedder(), reranker=reranker,
+                                    dense_weight=0, diversity_lambda=weight)
+        selected = await retriever.retrieve_and_rerank(tenant_id="t1", collection_id="kb", query="reset and inspect",
+                                                      principal=principal, top_k=2, generation_id="gen1")
+        assert [item.chunk.chunk_id for item in selected] == expected
+        assert store.search_sparse.await_args.kwargs["principal"] == principal
+        assert store.search_sparse.await_args.kwargs["require_acl"]
+
+
+@pytest.mark.unit
 async def test_reranker_calibration_and_hybrid_context_builder_parent_expansion() -> None:
     store = InMemoryStore()
     await store.initialize()

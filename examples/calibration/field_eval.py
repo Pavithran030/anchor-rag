@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import time
@@ -13,9 +14,10 @@ from anchor.core.models import Principal
 from anchor.eval.metrics import percentile
 
 
-async def main() -> None:
+async def main(diversity_lambda: float = 1.0) -> None:
     rows = json.loads(Path(__file__).with_name("field_cases.json").read_text(encoding="utf-8"))
     config = PipelineConfig(collection="field")
+    config.retrieval.reranker = type(config.retrieval.reranker)(diversity_lambda=diversity_lambda)
     config.store.backend = "memory"
     config.cache.semantic.enabled = False
     config.retrieval.grader_failure = "fail_closed"
@@ -83,4 +85,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--diversity-lambda", type=float, default=1.0, help="MMR relevance weight from 0 to 1")
+    asyncio.run(main(parser.parse_args().diversity_lambda))
