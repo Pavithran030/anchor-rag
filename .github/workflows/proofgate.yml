@@ -1,0 +1,13 @@
+name: ProofGate advisory
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: proofgate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: Pavithran030/ProofGate@2c218cd1ba891dd3d4c71ea587b4c50db113b27e
