@@ -14,6 +14,8 @@ from anchor.core.errors import ConfigError
 def test_default_pipeline_config_matches_spec_defaults() -> None:
     cfg = PipelineConfig()
     assert cfg.version == 1
+    assert cfg.store.backend == "qdrant"
+    assert cfg.store.url is None
     assert cfg.collection == "default"
     assert cfg.ingestion.pdf.cascade == ["native", "low_level", "ocr"]
     assert cfg.retrieval.fusion.type == "rrf"

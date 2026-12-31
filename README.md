@@ -2,7 +2,7 @@
 
 Anchor is a local-first retrieval-augmented generation (RAG) engine for Python. It combines keyword and vector search, applies document permissions during retrieval, and answers with citations or declines when it cannot find enough evidence.
 
-Start with a local SQLite index and no model API key. Use Anchor as a Python library, from the command line, or through its HTTP and MCP servers. The project is in beta.
+Start with a persistent local Qdrant vector index and no model API key. Use Anchor as a Python library, from the command line, or through its HTTP and MCP servers. The project is in beta.
 
 ## Install
 
@@ -34,7 +34,7 @@ history = [
 reply = anchor.ask("When does that period start?", history=history)
 ```
 
-The functions open the workspace index for each call. The default SQLite index lives in `.anchor_data/` under the working directory and persists across restarts. Reuse a document name to update its contents. An existing `pipeline.yaml` supplies workspace configuration. Without a configured model, Anchor can return cited excerpts.
+The functions open the workspace index for each call. By default, Qdrant stores the vector index in `.anchor_data/qdrant/`. SQLite in the same workspace stores document records and the FTS5 keyword index. Reuse a document name to update its contents. An existing `pipeline.yaml` supplies workspace configuration. Without a configured model, Anchor can return cited excerpts.
 
 For several calls, use a session to open the index once. The same module functions work inside the session.
 
@@ -47,20 +47,28 @@ with anchor.session():
         print(text, end="", flush=True)
 ```
 
-| Application operation | Python function |
-| --- | --- |
-| Reply text, streamed text, or answer with citations | `ask`, `stream_answer`, `answer` |
-| Retrieve ranked passages with scores | `search` |
-| Ingest with explicit metadata or permissions | `ingest_document`, `ingest_text` |
-| Manage registered sources and synchronization | `register_source`, `sync_source`, `run_source_sync_job`, `delete_source` |
-| Delete documents or erase an owner's data | `delete_document`, `delete_by_source`, `erase_owner_data` |
-| Manage index generations | `reindex_collection`, `rollback`, `purge_generations` |
+### Work with named documents
 
-Each operation in the table also has an `_async` form. Use `async with anchor.session_async()` to share an engine in an async application. In-memory indexes require an open session. The synchronous `save_eval_run`, `get_eval_run`, `compliance_report`, and `enforce_source_policy` functions use the current session in either mode. Maintenance functions are trusted SDK operations. Apply your application's operator authorization before exposing them to users.
+The standalone interface uses one local workspace. Give each document a name, such as a filename. Calling `add_text` again with that name replaces its contents. If you omit the name, keep the generated name returned by `add_text`.
 
-For async handlers, use `await anchor.ask_async(message, history=history, principal=caller)`. In a multi-user application, derive `caller` from the authenticated session and pass it to both ingestion and answering. Text added with these helpers is restricted to its owner under the default ACL settings. Omitting the principal selects a single local user.
+```python
+for passage in anchor.search("refund window", top_k=3):
+    print(passage.name, passage.text)
 
-For a long-running service, keep one `AnchorEngine` open over the application lifespan and display `(await engine.answer(message, principal=caller, conversation_history=history)).answer`. The full response also provides structured citations. Evaluation and AutoTune are separate developer workflows.
+answer = anchor.answer("When can I request a refund?")
+for source in answer.sources:
+    print(source.name, source.page)
+
+anchor.delete_document("refunds.txt")
+```
+
+Use the corresponding `_async` functions in an async app. For instance, `await anchor.ask_async(message, history=history)` returns the reply text. A session reuses the index across calls.
+
+### Migrating from the scoped SDK
+
+The standalone `add_text` returns the document name, `search` returns a list of passages, `answer` returns an object with `text` and `sources`, and `delete_document` accepts the name used with `add_text`. Existing documents added by the default local user retain their names in the same workspace.
+
+Applications that already pass principals, use stored document IDs, or need raw SDK responses can use `import anchor.advanced as rag` and call the previous functions through `rag`. Index administration and registered-source operations also live there. Use the scoped SDK for an authenticated multi-user service.
 
 ## CLI and web console
 
@@ -86,6 +94,16 @@ Open the [web console](http://127.0.0.1:8000/) or the [interactive API docs](htt
 
 ## Configuration and deployment
 
+Qdrant runs in-process by default. An existing workspace with `store.backend: embedded` keeps its SQLite vector backend. To switch it, set `backend: qdrant` under `store` and keep the same `data_dir`. On first open Anchor builds the Qdrant collection from stored embeddings.
+
+Local Qdrant requires exclusive access to its directory. For concurrent handlers, share an open async engine or session. For multiple processes accessing vectors, configure a running Qdrant server:
+
+```yaml
+store:
+  backend: qdrant
+  url: http://localhost:6333
+```
+
 When overlapping documents crowd the search results, enable **maximal marginal relevance (MMR)** in `pipeline.yaml`. Anchor keeps the highest-ranked passage, then selects passages using their relevance rank and word overlap with the evidence already selected. It considers up to three times the requested result count from the permission-filtered pool. The setting applies to both search and answer retrieval. [Original MMR paper](https://doi.org/10.1145/290941.291025)
 
 ```yaml
@@ -103,7 +121,7 @@ The default setup needs no external database. Install an extra and configure the
 | Extra | Adds |
 | --- | --- |
 | `postgres` | PostgreSQL storage with pgvector support |
-| `qdrant` | Qdrant vector search backed by SQLite document storage |
+| `qdrant` | Compatibility extra. The base install includes Qdrant. |
 | `redis` | Redis semantic cache |
 | `local-ml` | Local sentence-transformer embeddings and cross-encoder reranking |
 | `all` | PostgreSQL, Qdrant, and Redis extras |

@@ -13,6 +13,7 @@ Installing `pip install anchor-rag` installs **only** permissive dependencies:
 | `pydantic` | Data models & YAML validation | MIT |
 | `pyyaml` | YAML config loader/dumper | MIT |
 | `numpy` | Dense vector math & float32 storage | BSD-3-Clause |
+| `qdrant-client` | Persistent local and server-backed vector search | Apache-2.0 |
 | `scipy` | Sparse/numerical operations | BSD-3-Clause |
 | `httpx` | Async HTTP client for LLM APIs & connectors | BSD-3-Clause |
 | `pypdf` | Default PDF text & layout parser | BSD-3-Clause |
@@ -35,7 +36,6 @@ Installing `pip install anchor-rag` installs **only** permissive dependencies:
 
 | Extra | Package | License | Legal Notice |
 |---|---|---|---|
-| `qdrant` | `qdrant-client` | Apache-2.0 | Permissive |
 | `redis` | `redis` | MIT | Permissive |
 | `local-ml` | `sentence-transformers`, `onnxruntime` | Apache-2.0 / MIT | Permissive |
 | `postgres` | `psycopg[binary]` | **LGPL-3.0** | Library copyleft; review LGPL-3.0 if statically bundling |

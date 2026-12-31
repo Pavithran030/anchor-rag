@@ -43,6 +43,7 @@ dependencies = [
   "pydantic>=2.10.0",
   "pyyaml>=6.0.2",
   "numpy>=2.0.0",
+  "qdrant-client>=1.12.0",
   "httpx>=0.28.0",
   "pypdf>=5.0.0",
   "openpyxl>=3.1.5",
@@ -61,7 +62,7 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary,pool]>=3.2.0"]
-qdrant = ["qdrant-client>=1.12.0"]
+qdrant = []  # Compatibility with existing anchor-rag[qdrant] installations
 redis = ["redis>=5.2.0"]
 local-ml = ["sentence-transformers>=3.3.0", "onnxruntime>=1.20.0"]
 # Optional AGPL-3.0 / commercial PDF backend for scanned page rendering
@@ -69,7 +70,6 @@ pdf-agpl = ["pymupdf>=1.25.0"]
 # Every permissively licensed optional backend (excludes the AGPL pdf-agpl extra)
 all = [
   "psycopg[binary,pool]>=3.2.0",
-  "qdrant-client>=1.12.0",
   "redis>=5.2.0",
 ]
 

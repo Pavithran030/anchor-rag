@@ -4,6 +4,10 @@ The project now lives at [Pavithran030/anchor-rag](https://github.com/Pavithran0
 
 ## Unreleased
 
+- Use persistent local Qdrant for dense vector search by default. The base install includes its client. Existing explicitly configured embedded stores continue to work.
+
+- The standalone API addresses documents by name. Search returns named passages and answers include source excerpts. The scoped functions and their previous return types are available under `anchor.advanced`.
+
 - Add `anchor.add_text()` and `anchor.ask()` for document chat, with async equivalents and caller-supplied conversation history.
 - Expose structured search, streaming, ingestion, source management and index maintenance as module functions. Add sync and async sessions for repeated calls and in-memory indexes.
 - Add opt-in maximal marginal relevance reranking to reduce redundant evidence in the retrieval results.

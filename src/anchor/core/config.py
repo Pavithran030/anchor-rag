@@ -315,10 +315,10 @@ class SecurityConfig(ConfigModel):
 
 
 class StoreConfig(ConfigModel):
-    backend: Literal["embedded", "memory", "postgres", "qdrant"] = "embedded"
+    backend: Literal["embedded", "memory", "postgres", "qdrant"] = "qdrant"
     data_dir: str = Field(default_factory=lambda: os.environ.get("ANCHOR_DATA_DIR") or ".anchor_data")
     dsn: str | None = Field(default=None, description="PostgreSQL DSN for backend=postgres")
-    url: str | None = Field(default=None, description="Qdrant URL (or ':memory:') for backend=qdrant")
+    url: str | None = Field(default=None, min_length=1, description="Qdrant server URL. Omit for persistent local mode, or use ':memory:' for tests.")
     qdrant_api_key: str | None = None
     keep_retired_generations: int = Field(default=1, ge=0, le=100)
 
@@ -326,8 +326,6 @@ class StoreConfig(ConfigModel):
     def _validate_backend(self) -> StoreConfig:
         if self.backend == "postgres" and not self.dsn:
             raise ValueError("store.dsn is required when store.backend is 'postgres'")
-        if self.backend == "qdrant" and not self.url:
-            raise ValueError("store.url is required when store.backend is 'qdrant'")
         return self
 
 
