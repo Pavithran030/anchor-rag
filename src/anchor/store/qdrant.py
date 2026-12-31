@@ -6,7 +6,7 @@ Documents, chunks, generations, BM25 (FTS5), and ACL metadata live in the embedd
 generation / ACL / metadata filters pushed into the Qdrant query, then hydrated from SQLite and
 re-checked in Python (defense in depth).
 
-``url=":memory:"`` uses qdrant-client's embedded local mode (handy for tests and demos).
+Omitting the URL persists Qdrant alongside the SQLite records. Use ``url=":memory:"`` for tests.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ class QdrantStore(EmbeddedStore):
         self,
         db_path: str | Path,
         *,
-        url: str = "http://localhost:6333",
+        url: str | None = None,
         api_key: str | None = None,
         qdrant_collection: str = "anchor_chunks",
         embedding_dim: int = 384,
@@ -107,11 +107,13 @@ class QdrantStore(EmbeddedStore):
             from qdrant_client import AsyncQdrantClient, models
         except ImportError as exc:
             raise AnchorError(
-                "QdrantStore requires optional extra 'anchor-rag[qdrant]' (qdrant-client)."
+                "The Qdrant backend requires qdrant-client. Install anchor-rag with its dependencies."
             ) from exc
         await super().initialize()
         self._models = models
-        if self.url == ":memory:":
+        if self.url is None:
+            self._client = AsyncQdrantClient(path=str(self.db_path.parent / "qdrant"))
+        elif self.url == ":memory:":
             self._client = AsyncQdrantClient(location=":memory:")
         else:
             self._client = AsyncQdrantClient(url=self.url, api_key=self.api_key)
@@ -124,7 +126,7 @@ class QdrantStore(EmbeddedStore):
                 collection_name=self.qdrant_collection,
                 vectors_config=models.VectorParams(size=self.embedding_dim, distance=models.Distance.COSINE),
             )
-            if self.url != ":memory:":
+            if self.url is not None and self.url != ":memory:":
                 for field in ("tenant_id", "collection_id", "generation_id", "document_id"):
                     await self._client.create_payload_index(
                         self.qdrant_collection, field_name=field,

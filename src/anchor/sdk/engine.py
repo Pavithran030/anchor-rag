@@ -67,7 +67,6 @@ def build_store(config: PipelineConfig, *, embedding_dim: int) -> Store:
     if backend == "qdrant":
         from anchor.store.qdrant import QdrantStore
 
-        assert config.store.url is not None
         return QdrantStore(
             data_dir / "anchor.db",
             url=config.store.url,

@@ -92,13 +92,21 @@ def _run(task: Coroutine[Any, Any, _T], async_name: str) -> _T:
     return asyncio.run(task)
 
 
+def _text_name(text: str, name: str | None) -> str:
+    if not text.strip() or (name is not None and not name.strip()):
+        raise ValueError("Text and supplied document names must contain non-whitespace characters.")
+    return name or hashlib.sha256(text.encode()).hexdigest() + ".txt"
+
+
+def _text_source(owner: str, name: str) -> str:
+    return f"chat://{quote(owner, safe='')}/{quote(name, safe='')}"
+
+
 async def add_text_async(text: str, *, name: str | None = None, principal: Principal | None = None) -> str:
     """Index text for its owner and return the document ID. Reuse a name to update a document."""
     caller = principal or Principal(user_id="local-user")
-    if not text.strip() or (name is not None and not name.strip()):
-        raise ValueError("Text and supplied document names must contain non-whitespace characters.")
-    label = name or hashlib.sha256(text.encode()).hexdigest() + ".txt"
-    source = f"chat://{quote(caller.user_id, safe='')}/{quote(label, safe='')}"
+    label = _text_name(text, name)
+    source = _text_source(caller.user_id, label)
     async with _use_engine() as engine:
         result = await engine.ingest_text(text, display_name=label, source_uri=source,
                                           tenant_id=caller.tenant_id, owner_id=caller.user_id)

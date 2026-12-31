@@ -212,7 +212,7 @@ async def test_qdrant_replays_vector_writes_after_restart_and_remote_loss(
     interrupt_creation = False
 
     def new_store() -> QdrantStore:
-        return QdrantStore(sqlite_path, embedding_dim=8)
+        return QdrantStore(sqlite_path, url="http://localhost:6333", embedding_dim=8)
 
     async def unavailable(*args: object, **kwargs: object) -> None:
         raise OSError("Vector service unavailable")
